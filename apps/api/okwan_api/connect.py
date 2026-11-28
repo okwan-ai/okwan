@@ -40,10 +40,11 @@ from okwan_gusto.connector import save_tokens
 from okwan_shopify import oauth as shopify_oauth
 from okwan_shopify.connector import save_tokens as save_shopify_tokens
 from okwan_vault.store import NO_RAILS
+from okwan_vault.usage import billing_root
 from pydantic import BaseModel, Field
 
 from .admin import _guard, _probe
-from .auth import admin_actor
+from .auth import admin_actor, get_store
 from .ratelimit import CONNECT_START, enforce
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ logger = logging.getLogger(__name__)
 STATE_TTL = 600
 _MAX_PENDING = 10_000
 #: Connections one account may have in flight; its newest replaces its oldest.
+#: An account is the paying root: its merchants and every key issued to them
+#: count as it does, so making merchants and keys adds no room.
 _PER_ACCOUNT = 20
 
 @dataclass(frozen=True, slots=True)
@@ -64,26 +67,36 @@ class _Started:
     shop: str
     #: On the monotonic clock.
     deadline: float
+    #: The paying account the caller belongs to: what the limits count by.
+    account: str = ""
 
 
 #: state → what it was started for
 _pending: dict[str, _Started] = {}
 
 
-def _remember(state: str, tenant_id: str, actor_id: str, connector: str = "gusto", shop: str = "") -> bool:
+def _remember(state: str, tenant_id: str, actor_id: str, connector: str = "gusto", shop: str = "",
+              account: str | None = None) -> bool:
     """Hold a started connection. An account's own oldest goes first when it
-    has too many; when every slot is taken, this start is refused (False)
-    and nobody else's connection in flight is touched."""
+    has too many (counted across its merchants and their keys); when every
+    slot is taken, this start is refused (False) and nobody else's
+    connection in flight is touched."""
+    account = account or actor_id
     now = time.monotonic()
     for key in [k for k, v in _pending.items() if v.deadline < now]:
         del _pending[key]
-    mine = sorted((v.deadline, k) for k, v in _pending.items() if v.actor_id == actor_id)
+    mine = sorted((v.deadline, k) for k, v in _pending.items() if (v.account or v.actor_id) == account)
     while len(mine) >= _PER_ACCOUNT:
         del _pending[mine.pop(0)[1]]
     if len(_pending) >= _MAX_PENDING:
         return False
-    _pending[state] = _Started(tenant_id, actor_id, connector, shop, now + STATE_TTL)
+    _pending[state] = _Started(tenant_id, actor_id, connector, shop, now + STATE_TTL, account)
     return True
+
+
+async def _account(actor) -> str:
+    """The paying account behind the caller: an ISV for its merchants' keys."""
+    return await billing_root(get_store(), actor.id)
 
 
 def _take(state: str, tenant_id: str, actor_id: str, connector: str = "gusto") -> _Started | None:
@@ -127,9 +140,10 @@ def build_router() -> APIRouter:
             # told only that Gusto isn't ready here.
             logger.warning("Connect Gusto refused: %s not set on this server", ", ".join(missing))
             raise HTTPException(503, "Gusto isn't set up on this Okwan server yet")
-        enforce(request, (CONNECT_START, actor.id))
+        account = await _account(actor)
+        enforce(request, (CONNECT_START, account))
         state = secrets.token_urlsafe(32)
-        if not _remember(state, tenant_id, actor.id):
+        if not _remember(state, tenant_id, actor.id, account=account):
             raise HTTPException(503, "Too many connections are being started right now. Try again in a few minutes.")
         return {"url": gusto_auth.authorize_url(state), "state": state, "expires_in": STATE_TTL}
 
@@ -174,9 +188,10 @@ def build_router() -> APIRouter:
         except CredentialError:
             raise HTTPException(400, "Name the store by its myshopify.com address, for example "
                                      "your-store.myshopify.com, as Shopify shows it under Settings → Domains") from None
-        enforce(request, (CONNECT_START, actor.id))
+        account = await _account(actor)
+        enforce(request, (CONNECT_START, account))
         state = secrets.token_urlsafe(32)
-        if not _remember(state, tenant_id, actor.id, "shopify", shop):
+        if not _remember(state, tenant_id, actor.id, "shopify", shop, account):
             raise HTTPException(503, "Too many connections are being started right now. Try again in a few minutes.")
         return {"url": shopify_oauth.authorize_url(shop, state), "state": state, "shop_domain": shop,
                 "expires_in": STATE_TTL}

@@ -122,9 +122,9 @@ const STALE = /Reload the page/;
 const started = await post("/api/connect/gusto", {}, { shown: "live" });
 check(started.status === 503 && /isn't set up/.test(started.data.detail ?? "") && !STALE.test(started.data.detail ?? ""),
   `Connect Gusto's start reaches the API from its page (${started.status}: ${started.data.detail})`);
-jar.set("okwan_connect", JSON.stringify({ s: "state-from-this-browser", t: "ten_0000000000000000", b: "/integrations" }));
+jar.set("okwan_connect", JSON.stringify({ s: "state-from-this-browser", t: "ten_0000000000000000", b: "/integrations", c: "gusto" }));
 const returned = await visit("/integrations/gusto/callback?code=c&state=state-from-this-browser");
-check(returned.status === 303 && returned.reason !== "" && !STALE.test(returned.reason),
+check(returned.status === 303 && returned.reason !== "" && !STALE.test(returned.reason) && !/wasn't started in this browser/.test(returned.reason),
   `Connect Gusto's return reaches the API from a page visit (${returned.status}: ${returned.reason || returned.location})`);
 jar.delete("okwan_connect");
 

@@ -62,6 +62,7 @@ async def _make(store, monkeypatch):
     monkeypatch.setenv("OKWAN_DASHBOARD_URL", "https://app.okwan.test")
     monkeypatch.delenv("OKWAN_GUSTO_ENV", raising=False)
     monkeypatch.setattr(gusto_auth, "_rotated", {})
+    monkeypatch.setattr(gusto_auth, "_refused", {})
     g = Gusto()
     monkeypatch.setattr(gusto_auth, "transport", httpx.MockTransport(g.handler))
 

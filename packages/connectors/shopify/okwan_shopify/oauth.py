@@ -12,9 +12,12 @@ OKWAN_SHOPIFY_CLIENT_SECRET), never a tenant's.
 The tokens are Shopify's expiring offline tokens (`expiring=1`), the kind
 a public app must use: the access token lives an hour, the refresh token
 ninety days, and each refresh returns a new pair and spends the old
-refresh token. So, as with Gusto, a refresh runs under one lock per
-process, a request that waited on the lock reuses the pair the first one
-got, and the new pair is written back to the vault at once (`on_rotate`).
+refresh token. So, as with Gusto, a refresh runs once per refresh token
+(okwan_core.renewal: a lock per token, the pair handed to a request that
+raced it, a refusal remembered), and the new pair is written back to the
+vault at once (`on_rotate`), but only while the vault still holds the
+refresh token that was spent and the store it belongs to. Every pair,
+first or renewed, is checked to be read-only.
 
 Shopify signs the redirect: every parameter it sends back, but `hmac`,
 is signed with the app's client secret (`verify_callback`). The dashboard
@@ -27,7 +30,6 @@ refresh token, so it is sent as it is and never renewed.
 """
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import os
@@ -39,6 +41,7 @@ from urllib.parse import parse_qsl, urlencode
 
 import httpx
 from okwan_core.errors import CredentialError
+from okwan_core.renewal import RefreshRefused, rotate_once
 
 #: Refresh this long before the access token runs out, not at the edge.
 SKEW_SECONDS = 60
@@ -195,9 +198,12 @@ async def _token_request(shop: str, body: dict[str, str]) -> Tokens:
         response = await client.post(f"https://{shop}/admin/oauth/access_token",
                                      data={"client_id": client_id, "client_secret": secret, **body},
                                      headers={"Accept": "application/json"})
+    if response.status_code >= 500:
+        # Shopify failing, not refusing: tried again on the next read.
+        raise CredentialError(f"Shopify's token endpoint failed ({response.status_code}); try again shortly")
     if response.status_code >= 400:
         # Never the body: an OAuth error can echo what was sent.
-        raise CredentialError(f"Shopify refused the token request ({response.status_code}); connect Shopify again")
+        raise RefreshRefused(f"Shopify refused the token request ({response.status_code}); connect Shopify again")
     try:
         data = response.json()
     except ValueError:
@@ -210,13 +216,15 @@ async def _token_request(shop: str, body: dict[str, str]) -> Tokens:
 
 
 def check_scopes(tokens: Tokens) -> None:
-    """Read what the connector reads, and nothing that writes."""
+    """Read what the connector reads, and nothing that writes: for the first
+    pair and for every renewed one."""
     granted = set(tokens.scope)
     if writes := sorted(s for s in granted if not s.startswith("read_")):
-        raise CredentialError(f"Shopify granted more than read access ({', '.join(writes)}); "
-                              "Okwan keeps read-only access only, so nothing was connected")
+        raise RefreshRefused(f"Shopify granted more than read access ({', '.join(writes)}); "
+                             "Okwan keeps read-only access only, so nothing was kept. Connect Shopify again "
+                             "once Okwan's app asks only to read")
     if missing := [s for s in NEEDED_SCOPES if s not in granted]:
-        raise CredentialError(f"Shopify did not grant {', '.join(missing)}, which Okwan needs to read the store")
+        raise RefreshRefused(f"Shopify did not grant {', '.join(missing)}, which Okwan needs to read the store")
 
 
 async def exchange_code(shop: str, code: str) -> Tokens:
@@ -229,26 +237,21 @@ async def refresh(shop: str, refresh_token: str) -> Tokens:
     return await _token_request(shop, {"grant_type": "refresh_token", "refresh_token": refresh_token})
 
 
-def _digest(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-#: One refresh at a time, process-wide, and the pair each spent refresh
-#: token turned into, so a request that raced the first one reuses it.
-_lock = asyncio.Lock()
+#: The pair each spent refresh token turned into, refusals remembered, and
+#: a lock per refresh token being renewed (okwan_core.renewal.rotate_once).
 _rotated: dict[str, Tokens] = {}
+_refused: dict[str, tuple[str, float]] = {}
+_locks: dict[str, list] = {}
 
 
 async def rotate(shop: str, current_refresh: str) -> Tokens:
-    async with _lock:
-        known = _rotated.get(_digest(current_refresh))
-        if known is not None:
-            return known
+    """A new pair for this refresh token, once, and read-only."""
+    async def renew() -> Tokens:
         fresh = await refresh(shop, current_refresh)
-        if len(_rotated) > 10_000:
-            _rotated.clear()
-        _rotated[_digest(current_refresh)] = fresh
+        check_scopes(fresh)
         return fresh
+
+    return await rotate_once(current_refresh, renew, done=_rotated, refused=_refused, locks=_locks)
 
 
 class RenewingAuth(httpx.Auth):
@@ -265,9 +268,14 @@ class RenewingAuth(httpx.Auth):
             self._expires = 0
         #: Set by the context factory: writes a new pair to the vault.
         self.on_rotate: Callable[[Tokens], Awaitable[None]] | None = None
+        #: The refresh token the last renewal spent: the vault is written only
+        #: while it still holds this one (connector.save_renewed).
+        self.spent: str | None = None
 
     async def _renew(self) -> None:
-        fresh = await rotate(self._shop, self._refresh)
+        spent = self._refresh
+        fresh = await rotate(self._shop, spent)
+        self.spent = spent
         self._access, self._refresh, self._expires = fresh.access_token, fresh.refresh_token, fresh.expires_at
         if self.on_rotate is not None:
             await self.on_rotate(fresh)

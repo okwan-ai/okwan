@@ -25,11 +25,17 @@ def _tool_name(connector: Connector, resource_name: str, op_name: str) -> str:
 
 def _env_credentials(connector: Connector) -> dict[str, str]:
     """Credentials come from env vars OKWAN_{CONNECTOR}_{FIELD},
-    keeping secrets out of tool arguments and agent context."""
+    keeping secrets out of tool arguments and agent context.
+
+    The required fields only, never a Connect flow's refresh token: this
+    server has no vault to keep a renewed pair in, so renewing would spend
+    the refresh token in its environment and leave the store disconnected
+    after the next restart. An access token from the environment is used as
+    it is, until it runs out."""
     prefix = f"OKWAN_{connector.name.upper()}_"
     return {
         field: os.environ.get(f"{prefix}{field.upper()}", "")
-        for field in connector.auth.stored_fields
+        for field in connector.auth.required_fields
     }
 
 

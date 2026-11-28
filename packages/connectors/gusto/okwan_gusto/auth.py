@@ -12,15 +12,15 @@ the access token expires (epoch seconds).
 
 An access token lives two hours. A refresh token works once: refreshing
 returns a new pair, and the old refresh token is spent. So a refresh runs
-under one lock per process, a request that waited on the lock reuses the
-pair the first one got, and the new pair is written back to the vault at
-once (`on_rotate`). One API instance today; a second would need the lock
-in the database (OKWAN_PROJECT.md §9 2026-11-09).
+once per refresh token (okwan_core.renewal: a lock per token, never one
+for every company, the pair handed to a request that raced it, a refusal
+remembered), and the new pair is written back to the vault at once
+(`on_rotate`), only while the vault still holds the refresh token that was
+spent. One API instance today; a second would need the lock in the
+database (OKWAN_PROJECT.md §9 2026-11-09).
 """
 from __future__ import annotations
 
-import asyncio
-import hashlib
 import os
 import time
 from collections.abc import Awaitable, Callable
@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 import httpx
 from okwan_core import AuthAdapter
 from okwan_core.errors import CredentialError
+from okwan_core.renewal import RefreshRefused, rotate_once
 
 HOSTS = {"demo": "https://api.gusto-demo.com", "production": "https://api.gusto.com"}
 
@@ -114,9 +115,12 @@ async def _token_request(body: dict[str, str]) -> Tokens:
     payload = {"client_id": client_id, "client_secret": secret, "redirect_uri": redirect_uri(), **body}
     async with httpx.AsyncClient(transport=transport, timeout=30.0) as client:
         response = await client.post(f"{host()}/oauth/token", json=payload)
+    if response.status_code >= 500:
+        # Gusto failing, not refusing: tried again on the next read.
+        raise CredentialError(f"Gusto's token endpoint failed ({response.status_code}); try again shortly")
     if response.status_code >= 400:
         # Never the body: an OAuth error can echo what was sent.
-        raise CredentialError(f"Gusto refused the token request ({response.status_code}); connect Gusto again")
+        raise RefreshRefused(f"Gusto refused the token request ({response.status_code}); connect Gusto again")
     data = response.json()
     access, refresh = data.get("access_token"), data.get("refresh_token")
     if not access or not refresh:
@@ -148,26 +152,16 @@ async def token_company(access_token: str) -> str:
     return str(resource["uuid"])
 
 
-def _digest(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-#: One refresh at a time, process-wide, and the pair each spent refresh
-#: token turned into, so a request that raced the first one reuses it.
-_lock = asyncio.Lock()
+#: The pair each spent refresh token turned into, refusals remembered, and
+#: a lock per refresh token being renewed (okwan_core.renewal.rotate_once).
 _rotated: dict[str, Tokens] = {}
+_refused: dict[str, tuple[str, float]] = {}
+_locks: dict[str, list] = {}
 
 
 async def rotate(current_refresh: str) -> Tokens:
-    async with _lock:
-        known = _rotated.get(_digest(current_refresh))
-        if known is not None:
-            return known
-        fresh = await refresh(current_refresh)
-        if len(_rotated) > 10_000:
-            _rotated.clear()
-        _rotated[_digest(current_refresh)] = fresh
-        return fresh
+    return await rotate_once(current_refresh, lambda: refresh(current_refresh),
+                             done=_rotated, refused=_refused, locks=_locks)
 
 
 class _GustoAuth(httpx.Auth):
@@ -182,9 +176,14 @@ class _GustoAuth(httpx.Auth):
             self._expires = 0
         #: Set by the context factory: writes a new pair to the vault.
         self.on_rotate: Callable[[Tokens], Awaitable[None]] | None = None
+        #: The refresh token the last renewal spent: the vault is written only
+        #: while it still holds this one.
+        self.spent: str | None = None
 
     async def _renew(self) -> None:
-        fresh = await rotate(self._refresh)
+        spent = self._refresh
+        fresh = await rotate(spent)
+        self.spent = spent
         self._access, self._refresh, self._expires = fresh.access_token, fresh.refresh_token, fresh.expires_at
         if self.on_rotate is not None:
             await self.on_rotate(fresh)

@@ -86,6 +86,7 @@ def app_settings(monkeypatch):
     for name in ("OKWAN_SHOPIFY_SCOPES", "OKWAN_SHOPIFY_REDIRECT_URI"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(oauth, "_rotated", {})
+    monkeypatch.setattr(oauth, "_refused", {})
 
 
 @pytest.fixture

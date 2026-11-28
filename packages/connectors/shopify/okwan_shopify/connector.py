@@ -39,6 +39,7 @@ from okwan_core import (
     register,
 )
 from okwan_core.currency import money_to_minor
+from okwan_core.renewal import write_renewed, writing
 
 from .schemas import (
     GetOrderIn,
@@ -129,15 +130,28 @@ def use_store(getter: Callable[[], Any]) -> None:
 
 
 async def save_tokens(tenant_id: str, tokens: Any, shop_domain: str | None = None) -> None:
-    """Write a pair (and on first connect, the store) to the tenant's vault."""
+    """Write a connected store's first pair, and the store, to the tenant's
+    vault: Connect Shopify's callback, which replaces whatever was there."""
     if _store is None:
         return
     store = _store()
     fields = tokens.fields()
     if shop_domain is not None:
         fields["shop_domain"] = shop_domain
-    for name, value in fields.items():
-        await store.put_credential(tenant_id, "shopify", name, value)
+    async with writing(tenant_id, "shopify"):
+        for name, value in fields.items():
+            await store.put_credential(tenant_id, "shopify", name, value)
+
+
+async def save_renewed(tenant_id: str, tokens: Any, spent: str, shop_domain: str) -> bool:
+    """Write a renewed pair back, only over the pair it renewed: while the
+    vault still holds the refresh token that was spent and the same store.
+    A merchant who pasted a token or connected another store while the read
+    ran keeps what they saved (okwan_core.renewal.write_renewed)."""
+    if _store is None:
+        return False
+    return await write_renewed(_store(), tenant_id, "shopify",
+                               {"refresh_token": spent, "shop_domain": shop_domain}, tokens.fields())
 
 
 def _shopify_context(
@@ -157,8 +171,8 @@ def _shopify_context(
         async def persist(tokens: Any) -> None:
             # The platform sets ctx.tenant_id after this factory returns, and
             # a renewal happens during a request, so it is read then.
-            if ctx.tenant_id:
-                await save_tokens(ctx.tenant_id, tokens)
+            if ctx.tenant_id and auth.spent:
+                await save_renewed(ctx.tenant_id, tokens, auth.spent, credentials["shop_domain"])
 
         auth.on_rotate = persist
     return ctx
@@ -207,7 +221,22 @@ async def _graphql(
         code = (errors[0].get("extensions") or {}).get("code", "")
         status = 403 if code == "ACCESS_DENIED" else 400
         raise UpstreamError(status=status, body=f"shopify graphql: {messages}")
-    return payload.get("data") or {}
+    data = payload.get("data") or {}
+    _refuse_writes(data)
+    return data
+
+
+def _refuse_writes(data: dict[str, Any]) -> None:
+    """Every read asks Shopify what the token may do, in the same request,
+    and nothing is read with one that may change the store: a pasted
+    custom-app token or a renewed pair alike. Okwan holds read access only."""
+    installation = data.get("currentAppInstallation") or {}
+    writes = sorted({h for s in installation.get("accessScopes") or []
+                     if "write" in (h := str((s or {}).get("handle", "")))})
+    if writes:
+        raise CredentialError(
+            f"This Shopify token can change the store ({', '.join(writes)}): Okwan reads with read-only "
+            "access only. Connect Shopify, or take the write scopes off the custom app and paste its token again")
 
 
 def _money(node: dict[str, Any], key: str, currency: str) -> int:
@@ -251,19 +280,20 @@ _ORDER_FIELDS = """
   totalRefundedSet     { shopMoney { amount } }
 """
 
-_LIST_ORDERS = """
-query ListOrders($first: Int!, $after: String, $query: String) {
-  orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT) {
-    edges { node { %s } }
-    pageInfo { hasNextPage endCursor }
-  }
-  currentAppInstallation { accessScopes { handle } }
-}
-""" % _ORDER_FIELDS
+#: What the token may do, asked in every read (`_refuse_writes`).
+_SCOPES = "currentAppInstallation { accessScopes { handle } }"
 
-_GET_ORDER = """
-query GetOrder($id: ID!) { order(id: $id) { %s } }
-""" % _ORDER_FIELDS
+_LIST_ORDERS = (
+    "\nquery ListOrders($first: Int!, $after: String, $query: String) {\n"
+    "  orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT) {\n"
+    "    edges { node { " + _ORDER_FIELDS + " } }\n"
+    "    pageInfo { hasNextPage endCursor }\n"
+    "  }\n"
+    "  " + _SCOPES + "\n"
+    "}\n"
+)
+
+_GET_ORDER = "\nquery GetOrder($id: ID!) { order(id: $id) { " + _ORDER_FIELDS + " } " + _SCOPES + " }\n"
 
 _LIST_PRODUCTS = """
 query ListProducts($first: Int!, $after: String) {
@@ -271,6 +301,7 @@ query ListProducts($first: Int!, $after: String) {
     edges { node { id title handle status totalInventory createdAt } }
     pageInfo { hasNextPage endCursor }
   }
+  currentAppInstallation { accessScopes { handle } }
 }
 """
 

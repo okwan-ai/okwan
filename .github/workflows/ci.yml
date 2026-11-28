@@ -149,10 +149,11 @@ jobs:
           curl -sf -o /dev/null http://localhost:3001/signup || { cat dashboard_stale.log; exit 1; }
           BASE=http://localhost:3001 API=http://127.0.0.1:8001 EMAIL=stale@okwan.test PASSWORD=$pw \
             node scripts/test-mode-stale-page.mjs
-      # Connect buttons (scripts/connect-navigation-attacks.mjs, from the
-      # attacker's pass on them): no link from another site starts a
-      # connection, the result page says only what the dashboard found, and
-      # Test mode offers nothing to connect. Gusto's and Shopify's app
+      # Connect buttons (scripts/connect-navigation-attacks.mjs and
+      # shopify-connect-attacks.mjs, from the attacker's passes on them): no
+      # link from another site starts or cancels a connection, the result
+      # page says only what the dashboard found, and Test mode offers nothing
+      # to connect. Gusto's and Shopify's app
       # settings are stand-ins: the script sends nothing to either.
       - if: matrix.app == 'dashboard'
         name: Connect buttons
@@ -170,6 +171,8 @@ jobs:
           curl -sf -o /dev/null http://127.0.0.1:3002/signup || { cat dashboard_connect.log; exit 1; }
           BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
             node scripts/connect-navigation-attacks.mjs
+          BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
+            node scripts/shopify-connect-attacks.mjs
       - if: failure() && matrix.app == 'dashboard'
         uses: actions/upload-artifact@v4
         with:

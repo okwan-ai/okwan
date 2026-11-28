@@ -673,12 +673,24 @@ can still be pasted under *Have an access token from an older custom app?*
   write scope. Remove it in the Dev Dashboard; nothing was stored.
 - **"Shopify refused the token request … connect Shopify again":** the code
   expired, the store removed the app, or the refresh token ran out (90
-  days with no read at all). The merchant connects again.
+  days with no read at all). The merchant connects again. A refusal is
+  remembered for an hour, so every read says the same at once without
+  asking Shopify again; connecting again writes a new token and ends it.
+- **"This Shopify token can change the store (write_orders…)":** every read
+  asks Shopify what the token may do, and Okwan reads with read-only access
+  only. A pasted custom-app token with write scopes: take them off the app
+  in the store's admin and paste its token again, or use Connect Shopify.
 - **Tokens:** an access token lives an hour and is renewed when it runs out
-  or Shopify answers 401; each renewal spends the refresh token and writes
-  the new pair to the vault, under one lock in the process (G7, as Gusto).
-  A pasted token is sent as it is and never renewed; saving a typed field
-  clears a connected store's refresh token, so it cannot renew over it.
+  or Shopify answers 401; each renewal spends the refresh token, one renewal
+  at a time for each token, and writes the new pair to the vault only while
+  the vault still holds the token it spent and the same store (one API
+  instance, G7, as Gusto). A pasted token is sent as it is and never
+  renewed; saving a typed field (dashboard, API or `cred set`) clears a
+  connected store's refresh token, so it cannot renew over it.
+- **The local MCP server** (`okwan-mcp`, environment credentials) uses the
+  access token in its environment as it is and never renews it: it has
+  nowhere to keep a renewed pair. Give it a pasted custom-app token, or use
+  the hosted MCP server.
 
 ### A key or password leaked
 

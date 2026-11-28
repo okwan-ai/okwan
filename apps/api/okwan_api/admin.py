@@ -28,6 +28,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from okwan_core import OkwanError, UpstreamError, all_connectors
 from okwan_core import get as get_connector
+from okwan_core.renewal import writing
 from okwan_recon.across import OUTCOMES, run_across
 from okwan_recon.emitters.mcp import paged
 from okwan_recon.emitters.rest import mapped, rest_page, vault_resolver
@@ -221,13 +222,16 @@ def build_router() -> APIRouter:
                 f"{', '.join(connector.auth.required_fields)}",
             )
         try:
-            await get_store().put_credential(
-                tenant_id, body.connector, body.field, body.value
-            )
-            # A typed field replaces what a Connect flow wrote: left in place,
-            # its refresh token would renew over the pasted token.
-            for name in connector.auth.optional_fields:
-                await get_store().put_credential(tenant_id, body.connector, name, "")
+            # Under the connection's write lock, so a renewal in flight sees
+            # the typed field and writes nothing over it (okwan_core.renewal).
+            async with writing(tenant_id, body.connector):
+                await get_store().put_credential(
+                    tenant_id, body.connector, body.field, body.value
+                )
+                # A typed field replaces what a Connect flow wrote: left in
+                # place, its refresh token would renew over the pasted token.
+                for name in connector.auth.optional_fields:
+                    await get_store().put_credential(tenant_id, body.connector, name, "")
         except SandboxRefused as exc:
             raise HTTPException(403, str(exc)) from None
         # A reused reconciliation result was read with the old credential.

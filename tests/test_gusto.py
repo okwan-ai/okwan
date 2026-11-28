@@ -266,6 +266,7 @@ def gusto_app(monkeypatch):
     monkeypatch.setenv("OKWAN_DASHBOARD_URL", "https://app.okwan.test")
     monkeypatch.delenv("OKWAN_GUSTO_ENV", raising=False)
     monkeypatch.setattr(gusto_auth, "_rotated", {})
+    monkeypatch.setattr(gusto_auth, "_refused", {})
 
 
 class Gusto:
@@ -465,16 +466,39 @@ async def test_the_catalog_says_gusto_connects_with_a_button_and_reads_payrolls(
     assert {c["connect"] for c in others} == {"fields"}
 
 
-async def test_a_renewed_pair_is_written_back_to_the_tenant_s_vault(gusto_app, monkeypatch):
+async def _renewing(gusto, monkeypatch, stored: dict[str, str]):
+    """A tenant whose vault holds `stored`, and a context built from CREDS
+    as a read loads them, whose token has run out."""
     from okwan_vault import EnvMasterKey, MemoryStore, new_key
 
     store = MemoryStore(EnvMasterKey(new_key()))
     shop = await store.create_tenant("Corner Café")
+    for name, value in stored.items():
+        await store.put_credential(shop.id, "gusto", name, value)
     monkeypatch.setattr(gusto_connector, "_store", lambda: store)
-    ctx = gusto_connector.gusto.context(CREDS, tenant_id=shop.id)
+    ctx = gusto_connector.gusto.context({**CREDS, "expires_at": "0"}, tenant_id=shop.id)
+    return store, shop, ctx
+
+
+async def test_a_renewed_pair_is_written_back_to_the_tenant_s_vault(gusto, monkeypatch):
+    store, shop, ctx = await _renewing(gusto, monkeypatch, CREDS)
     try:
-        await ctx.client._client.auth.on_rotate(Tokens("at-9", "rt-9", 1234))
+        await ctx.client._client.auth._renew()
     finally:
         await ctx.client.aclose()
-    stored = await store.credentials_for(shop.id, "gusto", ("access_token", "refresh_token", "expires_at"))
-    assert stored == {"access_token": "at-9", "refresh_token": "rt-9", "expires_at": "1234"}
+    stored = await store.credentials_for(shop.id, "gusto", ("access_token", "refresh_token"))
+    assert stored == {"access_token": "at-2", "refresh_token": "rt-2"}
+
+
+async def test_a_renewal_never_writes_over_a_company_connected_meanwhile(gusto, monkeypatch):
+    """A read loaded the company's pair; while it ran the admin connected
+    Gusto again (another company, a new pair). The read's renewal keeps its
+    own pair for the rest of the read and writes nothing over the new one."""
+    newer = {**CREDS, "company_uuid": "another-company", "access_token": "at-new", "refresh_token": "rt-new"}
+    store, shop, ctx = await _renewing(gusto, monkeypatch, newer)
+    try:
+        await ctx.client._client.auth._renew()
+    finally:
+        await ctx.client.aclose()
+    stored = await store.credentials_for(shop.id, "gusto", ("company_uuid", "access_token", "refresh_token"))
+    assert stored == {"company_uuid": "another-company", "access_token": "at-new", "refresh_token": "rt-new"}
