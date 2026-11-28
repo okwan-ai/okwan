@@ -1,7 +1,8 @@
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { railLabel } from "@/lib/finding";
 import { requireTenant } from "@/lib/guard";
-import { safeBack } from "@/lib/oauth-connect";
+import { DONE_COOKIE, readDone } from "@/lib/oauth-connect";
 import { ButtonLink } from "../../../_components/ui/button";
 import { Card, CardBody, CardHeader } from "../../../_components/ui/card";
 import { PageHeader } from "../../../_components/ui/page-header";
@@ -10,16 +11,30 @@ export const metadata = { title: "Connect" };
 
 const KNOWN = new Set(["gusto"]);
 
-/** Where a Connect button lands: connected and what the test read, or why not. */
-export default async function ConnectDone({ params, searchParams }: {
-  params: Promise<{ name: string }>;
-  searchParams: Promise<{ result?: string; reason?: string; test?: string; rows?: string; detail?: string; back?: string }>;
-}) {
+/** Where a Connect button lands: connected and what the test read, or why
+ *  not. What it says comes from the callback's cookie, never the address, so
+ *  no link can make this page say something happened or send Back elsewhere. */
+export default async function ConnectDone({ params }: { params: Promise<{ name: string }> }) {
   await requireTenant();
-  const [{ name: connector }, q] = await Promise.all([params, searchParams]);
+  const { name: connector } = await params;
   if (!KNOWN.has(connector)) notFound();
   const label = railLabel(connector);
-  const back = safeBack(q.back);
+  const done = readDone((await cookies()).get(DONE_COOKIE)?.value);
+  if (!done) {
+    return (
+      <>
+        <PageHeader title={`Connect ${label}`} />
+        <Card>
+          <CardBody>
+            <p className="text-sm">Nothing to show here: this page says how a Connect button ended. Start again from Connections.</p>
+            <div className="mt-4"><ButtonLink href="/integrations" variant="primary">Back</ButtonLink></div>
+          </CardBody>
+        </Card>
+      </>
+    );
+  }
+  const q = done;
+  const back = done.back;
   const connected = q.result === "connected";
   const title = connected ? `${label} is connected` : q.result === "declined" ? `${label} wasn't connected` : `${label} couldn't be connected`;
 

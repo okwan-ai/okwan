@@ -237,12 +237,34 @@ export function ConnectorForm({ c, tenantId, tenantKey, onResult, next, autoFocu
 }
 
 /**
- * A system with no key to type (Gusto): one link that starts its approval
- * at /integrations/<name>/connect, and what is stored, never a value.
- * The callback runs the same one-row test read as Test and Save.
+ * A system with no key to type (Gusto): one button that asks
+ * /api/connect/<name> to start its approval (the page's own request, so no
+ * link from elsewhere can start one), then goes there; and what is stored,
+ * never a value. The callback runs the same one-row test read as Test and
+ * Save.
  */
 function OAuthConnect({ c, tenantId, label }: { c: ConnectorView; tenantId?: string; label: string }) {
   const connected = c.credential_fields.length > 0 && c.credential_fields.every((f) => c.stored.includes(f));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/connect/${encodeURIComponent(c.name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(tenantId ? { tenant: tenantId } : {}),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => ({}));
+    if (res?.ok && typeof data?.url === "string" && data.url.startsWith("https://")) {
+      window.location.assign(data.url);
+      return;
+    }
+    setBusy(false);
+    setError(data?.detail ?? `${label} couldn't be started. Try again.`);
+  }
+
   return (
     <div className="space-y-4">
       <p className="text-sm">
@@ -250,12 +272,15 @@ function OAuthConnect({ c, tenantId, label }: { c: ConnectorView; tenantId?: str
           ? `${label} is connected. Okwan reads its payrolls and can't run payroll or change anything in it.`
           : `You'll sign in to ${label} and approve read-only access. Okwan never sees your ${label} password, and there is nothing to copy or paste.`}
       </p>
-      <a
-        href={`/integrations/${encodeURIComponent(c.name)}/connect${tenantQuery(tenantId)}`}
+      <button
+        type="button"
+        onClick={start}
+        disabled={busy}
         className={buttonClass(connected ? "secondary" : "primary", "w-full")}
       >
-        {connected ? `Connect ${label} again` : `Connect ${label}`}
-      </a>
+        {busy ? `Opening ${label}…` : connected ? `Connect ${label} again` : `Connect ${label}`}
+      </button>
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <Disclosure label="Technical details">
         <div className="space-y-2 text-xs text-ink-soft">
           <p className="break-words">{c.description}</p>

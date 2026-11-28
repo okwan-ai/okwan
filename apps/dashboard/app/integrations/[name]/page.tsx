@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, testMode } from "@/lib/api";
 import { defineOnce, firstSentence, inCheck, needsCredentials, plural, ROLE, writeLabel } from "@/lib/connector-meta";
 import { railLabel } from "@/lib/finding";
 import { requireTenant } from "@/lib/guard";
@@ -12,6 +12,7 @@ import { Card, CardBody } from "../../_components/ui/card";
 import { CopyButton } from "../../_components/ui/copy-button";
 import { KeyValueList, KeyValueRow } from "../../_components/ui/key-value";
 import { PageHeader, Section } from "../../_components/ui/page-header";
+import { SandboxRails } from "../../_components/sandbox-rails";
 
 /** The declaration for `name`, or null when the catalog has none. */
 async function declaration(name: string): Promise<Connector | null> {
@@ -55,7 +56,7 @@ export default async function ConnectorPage({ params }: { params: Promise<{ name
   const c = r.data.find((x) => x.name === name);
   if (!c) notFound();
 
-  const [merchants, own] = await Promise.all([merchantsWithRails(), configured(tenant.id)]);
+  const [merchants, own, testing] = await Promise.all([merchantsWithRails(), configured(tenant.id), testMode()]);
   const label = railLabel(c.name);
   const base = apiUrl();
   const resources = Object.entries(c.resources ?? {});
@@ -146,7 +147,11 @@ export default async function ConnectorPage({ params }: { params: Promise<{ name
         </Card>
       </Section>
 
-      {!needsCredentials(c) ? (
+      {needsCredentials(c) && testing ? (
+        <Section title="Connections">
+          <SandboxRails label={label} />
+        </Section>
+      ) : !needsCredentials(c) ? (
         <Section title="Connections">
           <Card as="div" className="px-5 py-4 text-sm text-ink-soft">
             Nothing to connect. {label} reads the files imported for each merchant, as that merchant, and

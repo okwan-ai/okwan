@@ -534,7 +534,9 @@ set. When a customer says something in the sandbox is wrong:
    key of the other kind. "This page was shown in Test mode … Reload the
    page": another tab switched mode while this page was open; reloading
    shows it in the mode the browser is in now. The console refuses Test
-   mode: leave it to answer customers.
+   mode: leave it to answer customers. "I can't connect Shopify in Test
+   mode": the sandbox holds no rail connections; it reads its sample files.
+   Leave Test mode and connect on a live merchant.
 
 ### Daily checks and their mail
 

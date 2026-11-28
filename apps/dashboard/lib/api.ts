@@ -70,6 +70,10 @@ export async function api<T>(
     method?: string; body?: unknown; session?: string | null; idempotencyKey?: string;
     /** The live account whatever the mode: making the sandbox, signing out. */
     live?: boolean;
+    /** A change made while the person navigates (a Connect button's start and
+     *  the system's redirect back): no page sends it, so none can say its
+     *  mode, and it acts in the browser's mode now. Never from a fetch. */
+    navigation?: boolean;
   } = {},
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {
@@ -83,7 +87,8 @@ export async function api<T>(
       const mode = (await testMode()) ? "test" : "live";
       const shown = (await incoming()).get(PAGE_MODE_HEADER);
       const change = (init.method ?? "GET").toUpperCase() !== "GET";
-      const stale = staleFor(shown, mode) ?? (shown === null && change ? "Reload the page, then try again." : null);
+      const unsaid = shown === null && change && !init.navigation;
+      const stale = staleFor(shown, mode) ?? (unsaid ? "Reload the page, then try again." : null);
       if (stale) return { ok: false, status: 409, detail: stale };
       if (mode === "test") headers["Okwan-Mode"] = "test";
     }

@@ -12,8 +12,11 @@ export const MERCHANT_TABS = [
 export type MerchantTab = (typeof MERCHANT_TABS)[number]["id"];
 
 /** Where a bare /merchants/[id] opens: Connections until the check can run
- *  (every system it reads is connected) or a saved check exists. */
-export function defaultTab(ready: boolean, hasRun: boolean): MerchantTab {
+ *  (every system it reads is connected) or a saved check exists. In Test
+ *  mode, Files: a sandbox merchant reads its sample files and connects
+ *  nothing. */
+export function defaultTab(ready: boolean, hasRun: boolean, sandbox = false): MerchantTab {
+  if (sandbox && !hasRun) return "files";
   return ready || hasRun ? "findings" : "connections";
 }
 

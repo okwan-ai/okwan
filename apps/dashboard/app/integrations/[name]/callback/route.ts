@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { api, session } from "@/lib/api";
 import {
-  CONNECT_COOKIE, CONNECT_COOKIE_PATH, OAUTH_CONNECTORS, publicUrl, readPending,
+  CONNECT_COOKIE, CONNECT_COOKIE_PATH, DONE_COOKIE, DONE_MAX_AGE, type Done, OAUTH_CONNECTORS, publicUrl, readPending,
 } from "@/lib/oauth-connect";
 
 type Connected = { connected: boolean; test?: { status?: string; rows?: number; detail?: string } };
@@ -22,10 +22,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
   const pending = readPending((await cookies()).get(CONNECT_COOKIE)?.value);
   const back = pending?.b ?? "/integrations";
 
-  const finish = (q: Record<string, string>) => {
-    const res = NextResponse.redirect(
-      publicUrl(req, `/integrations/${connector}/done?${new URLSearchParams({ ...q, back })}`), 303);
+  // What happened goes to the result page in a cookie, never in its address:
+  // a link to that page can then neither write its words nor its Back.
+  const finish = (q: Partial<Done> & { result: Done["result"] }) => {
+    const res = NextResponse.redirect(publicUrl(req, `/integrations/${connector}/done`), 303);
     res.cookies.set(CONNECT_COOKIE, "", { path: CONNECT_COOKIE_PATH, maxAge: 0 });
+    res.cookies.set(DONE_COOKIE, JSON.stringify({ reason: "", test: "", rows: "", detail: "", ...q, back }), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: CONNECT_COOKIE_PATH,
+      maxAge: DONE_MAX_AGE,
+    });
     return res;
   };
 
@@ -37,7 +45,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
   if (!token) return NextResponse.redirect(publicUrl(req, "/signup?mode=signin"), 303);
   const r = await api<Connected>(
     `/v1/tenants/${encodeURIComponent(pending.t)}/connectors/${connector}/callback`,
-    { method: "POST", session: token, body: { code, state } },
+    { method: "POST", session: token, body: { code, state }, navigation: true },
   );
   if (!r.ok) return finish({ result: "error", reason: r.detail });
   const test = r.data.test ?? {};

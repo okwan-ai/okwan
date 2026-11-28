@@ -1,4 +1,4 @@
-import { apiUrl, tenantTree } from "@/lib/api";
+import { apiUrl, tenantTree, testMode } from "@/lib/api";
 import { requireTenant } from "@/lib/guard";
 import { sampleCheck } from "@/lib/sample";
 import { SampleCheck } from "../_components/sample-check";
@@ -15,8 +15,14 @@ export const metadata = { title: "Sample check" };
  */
 export default async function SamplePage() {
   const me = await requireTenant();
-  const [sample, tree] = await Promise.all([sampleCheck(), tenantTree()]);
+  const [sample, tree, testing] = await Promise.all([sampleCheck(), tenantTree(), testMode()]);
   const first = tree?.children?.[0];
+  // In Test mode a merchant connects nothing: its next step is its sample files.
+  const next = first
+    ? testing
+      ? { href: `/merchants/${encodeURIComponent(first.id)}?tab=files`, label: `Check ${first.name}'s sample files` }
+      : { href: `/merchants/${encodeURIComponent(first.id)}?tab=connections`, label: `Connect ${first.name}` }
+    : { href: "/merchants?add=1", label: "Add a merchant" };
   return (
     <>
       <PageHeader
@@ -29,8 +35,8 @@ export default async function SamplePage() {
           store={sample.store}
           apiBase={apiUrl()}
           account={me.id}
-          nextHref={first ? `/merchants/${encodeURIComponent(first.id)}?tab=connections` : "/merchants?add=1"}
-          nextLabel={first ? `Connect ${first.name}` : "Add a merchant"}
+          nextHref={next.href}
+          nextLabel={next.label}
         />
       ) : (
         <EmptyState title="The sample didn't load">The Okwan API didn&apos;t answer. Try again in a moment.</EmptyState>

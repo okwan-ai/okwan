@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { tenantTree } from "@/lib/api";
+import { tenantTree, testMode } from "@/lib/api";
 import { requireTenant } from "@/lib/guard";
 import { configured, connectors, railState } from "@/lib/merchants";
 import { ago, SURFACE_LABEL, toFinding } from "@/lib/finding";
@@ -38,8 +38,8 @@ export default async function MerchantLayout({
 }) {
   await requireTenant();
   const { id } = await params;
-  const [catalog, stored, tree, usage, latest, files] = await Promise.all([
-    connectors(), configured(id), tenantTree(), myUsage(30), latestRuns(id), importedFiles(id),
+  const [catalog, stored, tree, usage, latest, files, testing] = await Promise.all([
+    connectors(), configured(id), tenantTree(), myUsage(30), latestRuns(id), importedFiles(id), testMode(),
   ]);
   if (!stored.ok && stored.status === 404) notFound();
   if (!catalog.ok || !stored.ok) {
@@ -56,7 +56,7 @@ export default async function MerchantLayout({
   const initialError = last && last.status === "failed" ? { detail: last.error ?? "the run failed", at: Date.parse(last.finished_at) } : null;
 
   const missing = missingFor(rails);
-  const tab = defaultTab(missing.length === 0, Boolean(last));
+  const tab = defaultTab(missing.length === 0, Boolean(last), testing);
   const open = last && last.status === "ok" && last.summary
     ? last.summary.collected_twice + last.summary.collected_inconsistent + last.summary.uncollected
     : 0;
@@ -76,7 +76,10 @@ export default async function MerchantLayout({
               <code className="font-mono text-xs">{id}</code>
               <CopyButton value={id} label="Copy merchant id" />
             </span>
-            <RailStrip ready={rails.ready} partial={rails.partial} size="md" labels connectBase={`/merchants/${encodeURIComponent(id)}`} tenantKey={id} />
+            {/* In Test mode nothing connects: no rails to show or offer. */}
+            {!testing && (
+              <RailStrip ready={rails.ready} partial={rails.partial} size="md" labels connectBase={`/merchants/${encodeURIComponent(id)}`} tenantKey={id} />
+            )}
             {!last ? (
               <span>Not checked yet</span>
             ) : last.status === "failed" ? (
@@ -86,12 +89,13 @@ export default async function MerchantLayout({
             )}
           </>
         }
-        actions={<Suspense><RunButton /></Suspense>}
+        // The across-rails check reads rails; in Test mode the Files tab runs its check.
+        actions={testing ? undefined : <Suspense><RunButton /></Suspense>}
       />
       <PlanStrip usage={usage} />
       <Suspense>
         <MerchantTabs
-          connected={rails.ready.filter((r) => (FOLD_READS as readonly string[]).includes(r)).length}
+          connected={testing ? null : rails.ready.filter((r) => (FOLD_READS as readonly string[]).includes(r)).length}
           files={files.ok ? files.data.imports.length : 0}
           findingsBadge={findingsBadge}
         />
