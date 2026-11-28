@@ -10,8 +10,9 @@ export type Connector = {
   resources?: Record<string, string[]>;
   credential_fields: string[];
   probe: string | null;
-  /** How a person connects it: typed fields, or a Connect button (OAuth). */
-  connect?: "fields" | "oauth";
+  /** How a person connects it: typed fields, a Connect button (OAuth), or
+   *  either (Shopify: the button, or an older custom app's token typed). */
+  connect?: "fields" | "oauth" | "oauth_or_fields";
   /** SQL tables this connector generates ("stripe.charges"). */
   sql_tables?: string[];
   /** Operations that are not read-only ("messages.send_text"). */

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { connectCopy } from "@/lib/connect-copy";
 import { nowReadableAs } from "@/lib/connector-meta";
 import { railLabel } from "@/lib/finding";
 import { markArrived, reportTest, type TestResult } from "@/lib/tab-results";
@@ -25,8 +26,10 @@ export type ConnectorView = {
   /** Operations that are not read-only ("messages.send_text"). */
   writes?: string[];
   /** "oauth": nothing to type; a Connect button sends the person to the
-   *  system to approve, and its callback stores what it returns. */
-  connect?: "fields" | "oauth";
+   *  system to approve, and its callback stores what it returns.
+   *  "oauth_or_fields": the button, or the fields typed (Shopify: a token
+   *  from a custom app made before 2026). */
+  connect?: "fields" | "oauth" | "oauth_or_fields";
   stored: string[];
 };
 
@@ -192,6 +195,22 @@ export function ConnectorForm({ c, tenantId, tenantKey, onResult, next, autoFocu
     </form>
   );
   if (c.connect === "oauth") return <OAuthConnect c={c} tenantId={tenantId} label={label} />;
+  if (c.connect === "oauth_or_fields") {
+    return (
+      <div>
+        <p role="status" aria-live="polite" className="sr-only">{said}</p>
+        <OAuthConnect c={c} tenantId={tenantId} label={label}>
+          <Disclosure label="Have an access token from an older custom app? Paste it">
+            {fieldsForm}
+            {error && (
+              <p role="alert" className="mt-4 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>
+            )}
+            {result && <TestOutcome result={result} className="mt-4" />}
+          </Disclosure>
+        </OAuthConnect>
+      </div>
+    );
+  }
 
   const alert = error && (
     <p role="alert" className="mt-4 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>
@@ -237,24 +256,40 @@ export function ConnectorForm({ c, tenantId, tenantKey, onResult, next, autoFocu
 }
 
 /**
- * A system with no key to type (Gusto): one button that asks
- * /api/connect/<name> to start its approval (the page's own request, so no
- * link from elsewhere can start one), then goes there; and what is stored,
- * never a value. The callback runs the same one-row test read as Test and
- * Save.
+ * A system with no key to type (Gusto), or whose way in is an app the
+ * business approves (Shopify, which also asks which store): one button that
+ * asks /api/connect/<name> to start its approval (the page's own request, so
+ * no link from elsewhere can start one), then goes there; and what is
+ * stored, never a value. The callback runs the same one-row test read as
+ * Test and Save.
  */
-function OAuthConnect({ c, tenantId, label }: { c: ConnectorView; tenantId?: string; label: string }) {
+function OAuthConnect({ c, tenantId, label, children }: {
+  c: ConnectorView;
+  tenantId?: string;
+  label: string;
+  /** Another way in, shown before the technical details (Shopify's pasted token). */
+  children?: ReactNode;
+}) {
   const connected = c.credential_fields.length > 0 && c.credential_fields.every((f) => c.stored.includes(f));
+  const copy = connectCopy(c.name);
+  const asksStore = c.name === "shopify";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shop, setShop] = useState("");
+  const hint = useId();
 
-  async function start() {
+  async function start(e?: React.FormEvent<HTMLFormElement>) {
+    e?.preventDefault();
+    if (asksStore && !shop.trim()) {
+      setError("Name your store first: its myshopify.com address.");
+      return;
+    }
     setBusy(true);
     setError(null);
     const res = await fetch(`/api/connect/${encodeURIComponent(c.name)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(tenantId ? { tenant: tenantId } : {}),
+      body: JSON.stringify({ ...(tenantId ? { tenant: tenantId } : {}), ...(asksStore ? { shop: shop.trim() } : {}) }),
     }).catch(() => null);
     const data = await res?.json().catch(() => ({}));
     if (res?.ok && typeof data?.url === "string" && data.url.startsWith("https://")) {
@@ -269,18 +304,39 @@ function OAuthConnect({ c, tenantId, label }: { c: ConnectorView; tenantId?: str
     <div className="space-y-4">
       <p className="text-sm">
         {connected
-          ? `${label} is connected. Okwan reads its payrolls and can't run payroll or change anything in it.`
+          ? `${label} is connected. Okwan reads ${copy.reads} and ${copy.cannot}.`
           : `You'll sign in to ${label} and approve read-only access. Okwan never sees your ${label} password, and there is nothing to copy or paste.`}
       </p>
-      <button
-        type="button"
-        onClick={start}
-        disabled={busy}
-        className={buttonClass(connected ? "secondary" : "primary", "w-full")}
-      >
-        {busy ? `Opening ${label}…` : connected ? `Connect ${label} again` : `Connect ${label}`}
-      </button>
+      <form className="space-y-4" onSubmit={start} noValidate>
+        {asksStore && (
+          <label className="block space-y-1.5">
+            <span className="text-sm">Your store</span>
+            <input
+              name="shop"
+              type="text"
+              value={shop}
+              onChange={(e) => setShop(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              className="field font-mono"
+              placeholder="your-store.myshopify.com"
+              aria-describedby={hint}
+            />
+            <span id={hint} className="block text-xs text-ink-soft">
+              Its myshopify.com address, under Settings → Domains in Shopify, or your admin&apos;s address.
+            </span>
+          </label>
+        )}
+        <button
+          type="submit"
+          disabled={busy}
+          className={buttonClass(connected ? "secondary" : "primary", "w-full")}
+        >
+          {busy ? `Opening ${label}…` : connected ? `Connect ${label} again` : `Connect ${label}`}
+        </button>
+      </form>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {children}
       <Disclosure label="Technical details">
         <div className="space-y-2 text-xs text-ink-soft">
           <p className="break-words">{c.description}</p>

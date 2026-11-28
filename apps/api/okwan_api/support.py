@@ -238,8 +238,13 @@ nothing in Okwan moves money.
 ## Connectors
 {chr(10).join(connectors)}
 
-Shopify needs `read_orders` and `read_all_orders`. Stripe works with a
-restricted key that can read charges. PayPal needs a REST app's client id and
+Shopify connects with Connect Shopify: name the store, approve read-only
+access in Shopify, and Okwan keeps the store's token and renews it (it runs
+out hourly). It asks for `read_orders` and `read_products`; without
+`read_all_orders`, which Shopify must approve for Okwan, orders older than 60
+days are not read. A store with a custom app made before 2026 can paste that
+app's Admin API access token instead; since 2026 Shopify no longer lets a
+store make one. Stripe works with a restricted key that can read charges. PayPal needs a REST app's client id and
 secret with Transaction Search enabled; its data appears after PayPal's own
 delay (hours).
 

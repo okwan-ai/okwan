@@ -224,6 +224,10 @@ def build_router() -> APIRouter:
             await get_store().put_credential(
                 tenant_id, body.connector, body.field, body.value
             )
+            # A typed field replaces what a Connect flow wrote: left in place,
+            # its refresh token would renew over the pasted token.
+            for name in connector.auth.optional_fields:
+                await get_store().put_credential(tenant_id, body.connector, name, "")
         except SandboxRefused as exc:
             raise HTTPException(403, str(exc)) from None
         # A reused reconciliation result was read with the old credential.
@@ -510,7 +514,7 @@ async def _probe(tenant_id: str, connector) -> dict[str, Any]:
     out["operation"] = f"{connector.name}.{resource.name}.{op.name}"
 
     fields = connector.auth.required_fields
-    creds = await get_store().credentials_for(tenant_id, connector.name, fields)
+    creds = await get_store().credentials_for(tenant_id, connector.name, connector.auth.stored_fields)
     missing = [f for f in fields if not creds.get(f)]
     if missing:
         return {**out, "status": "missing", "missing": missing,

@@ -10,7 +10,10 @@ Two things differ from the REST connectors:
   domain is part of the URL, so `base_url` cannot be static. A
   `context_factory` builds the client per credential set, the same seam
   Postgres uses for a non-HTTP transport.
-* Auth. `X-Shopify-Access-Token`, not a bearer header.
+* Auth. `X-Shopify-Access-Token`, not a bearer header. A store connects
+  with Connect Shopify (oauth.py): an expiring token pair, renewed as it
+  runs out and written back to the vault. A token pasted from a custom
+  app made before 2026 is sent as it is.
 
 Pagination needs no translation: Shopify's `pageInfo.endCursor` is
 already the opaque cursor `CursorPage` expects.
@@ -18,6 +21,7 @@ already the opaque cursor `CursorPage` expects.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -66,9 +70,25 @@ class ShopifyAuth(AuthAdapter):
 
     header: str = "X-Shopify-Access-Token"
     required_fields: tuple[str, ...] = ("access_token", "shop_domain")
+    #: Written by Connect Shopify, never typed: an expiring pair's refresh
+    #: token and when its access token runs out. A pasted token has neither.
+    optional_fields: tuple[str, ...] = ("refresh_token", "expires_at")
+
+    @property
+    def connect(self) -> str:
+        """How a person connects it, on this server: the Connect Shopify
+        button once the server holds Okwan's Shopify app (or a token from
+        an older custom app, typed), and until then the fields alone."""
+        from . import oauth
+
+        return "oauth_or_fields" if oauth.configured() else "fields"
 
     def bind(self, credentials: dict[str, str]) -> httpx.Auth:
         self.validate(credentials)
+        if credentials.get("refresh_token"):
+            from .oauth import RenewingAuth
+
+            return RenewingAuth(self.header, shop_host(credentials["shop_domain"]), credentials)
         return _ShopifyTokenAuth(self.header, credentials["access_token"])
 
 
@@ -99,17 +119,49 @@ def shop_host(raw: str) -> str:
     return domain
 
 
+_store: Callable[[], Any] | None = None
+
+
+def use_store(getter: Callable[[], Any]) -> None:
+    """Where a renewed token pair is written back: the API's store, at startup."""
+    global _store
+    _store = getter
+
+
+async def save_tokens(tenant_id: str, tokens: Any, shop_domain: str | None = None) -> None:
+    """Write a pair (and on first connect, the store) to the tenant's vault."""
+    if _store is None:
+        return
+    store = _store()
+    fields = tokens.fields()
+    if shop_domain is not None:
+        fields["shop_domain"] = shop_domain
+    for name, value in fields.items():
+        await store.put_credential(tenant_id, "shopify", name, value)
+
+
 def _shopify_context(
     connector: Connector, credentials: dict[str, str]
 ) -> ConnectorContext:
     connector.auth.validate(credentials)
     domain = shop_host(credentials["shop_domain"])
+    auth = connector.auth.bind(credentials)
     client = OkwanClient(
         base_url=f"https://{domain}/admin/api/{API_VERSION}",
-        auth=connector.auth.bind(credentials),
+        auth=auth,
         rate_limit=connector.rate_limit,
     )
-    return ConnectorContext(client=client, credentials=credentials)
+    ctx = ConnectorContext(client=client, credentials=credentials)
+    if hasattr(auth, "on_rotate"):
+
+        async def persist(tokens: Any) -> None:
+            # The platform sets ctx.tenant_id after this factory returns, and
+            # a renewal happens during a request, so it is read then.
+            if ctx.tenant_id:
+                await save_tokens(ctx.tenant_id, tokens)
+
+        auth.on_rotate = persist
+    return ctx
 
 
 shopify = register(

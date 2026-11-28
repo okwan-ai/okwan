@@ -152,15 +152,16 @@ jobs:
       # Connect buttons (scripts/connect-navigation-attacks.mjs, from the
       # attacker's pass on them): no link from another site starts a
       # connection, the result page says only what the dashboard found, and
-      # Test mode offers nothing to connect. Gusto's app settings are
-      # stand-ins: the script sends nothing to Gusto.
+      # Test mode offers nothing to connect. Gusto's and Shopify's app
+      # settings are stand-ins: the script sends nothing to either.
       - if: matrix.app == 'dashboard'
         name: Connect buttons
         run: |
           pw=$(openssl rand -hex 16)
           echo "::add-mask::$pw"
           UI_CHECK_EMAIL=connect@okwan.test UI_CHECK_PASSWORD=$pw UI_CHECK_API_PORT=8002 \
-            OKWAN_GUSTO_CLIENT_ID=stand-in OKWAN_GUSTO_CLIENT_SECRET=stand-in OKWAN_DASHBOARD_URL=http://127.0.0.1:3002 \
+            OKWAN_GUSTO_CLIENT_ID=stand-in OKWAN_GUSTO_CLIENT_SECRET=stand-in \
+            OKWAN_SHOPIFY_CLIENT_ID=stand-in OKWAN_SHOPIFY_CLIENT_SECRET=stand-in OKWAN_DASHBOARD_URL=http://127.0.0.1:3002 \
             nohup python ../../scripts/ui_server.py > ui_server_connect.log 2>&1 &
           for i in $(seq 1 60); do grep -q seeded ui_server_connect.log && break; sleep 1; done
           grep -q seeded ui_server_connect.log || { cat ui_server_connect.log; exit 1; }

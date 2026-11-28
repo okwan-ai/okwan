@@ -46,10 +46,15 @@
 // held to the dashboard. The checks below drive the start as the page now
 // does (`start`), and read a return's reason from that cookie (`visit`).
 //
-// Against a running dashboard and a freshly seeded API with Gusto's app
-// settings present (any value: nothing is sent to Gusto by this script):
+// Connect Shopify (the same flow, with the store named first and Shopify's
+// signed redirect handed to the API as it arrived) is checked the same way
+// in its own section below.
+//
+// Against a running dashboard and a freshly seeded API with Gusto's and
+// Shopify's app settings present (any value: nothing is sent to either):
 //   UI_CHECK_EMAIL=x@okwan.test UI_CHECK_PASSWORD=… UI_CHECK_API_PORT=8011 \
 //     OKWAN_GUSTO_CLIENT_ID=dummy OKWAN_GUSTO_CLIENT_SECRET=dummy \
+//     OKWAN_SHOPIFY_CLIENT_ID=dummy OKWAN_SHOPIFY_CLIENT_SECRET=dummy \
 //     OKWAN_DASHBOARD_URL=http://127.0.0.1:3011 python scripts/ui_server.py
 //   OKWAN_API_URL=http://127.0.0.1:8011 npx next start -p 3011   (apps/dashboard, after npm run build)
 //   BASE=http://127.0.0.1:3011 API=http://127.0.0.1:8011 EMAIL=x@okwan.test PASSWORD=… \
@@ -114,11 +119,12 @@ async function visit(path, nav = FROM_HERE) {
   return { status: res.status, location, reason, setConnect, html: await res.text() };
 }
 
-/** Connect Gusto as the page's button now starts it: its own request. */
-async function start(tenant, opts = {}) {
-  const r = await post("/api/connect/gusto", tenant ? { tenant } : {}, opts);
+/** A Connect button as the page now starts it: its own request. */
+async function start(tenant, opts = {}, connector = "gusto", extra = {}) {
+  const r = await post(`/api/connect/${connector}`, { ...(tenant ? { tenant } : {}), ...extra }, opts);
   return { status: r.status, location: r.data.url ?? "", reason: r.data.detail ?? "", setConnect: r.status === 200 ? "set" : null };
 }
+const startShopify = (tenant, shop, opts = {}) => start(tenant, opts, "shopify", shop === undefined ? {} : { shop });
 
 /** What a person sees: the HTML with its script elements (the RSC payload)
  *  taken out. A scan, not a pattern, so no spelling of a closing tag slips
@@ -273,6 +279,34 @@ const said = await visit(`/integrations/gusto/done?result=error&reason=${encodeU
 check(said.status === 200 && !shown(said.html).includes(MARK),
   "the Connect result page shows no words a link wrote as what happened");
 
+// ── Connect Shopify ────────────────────────────────────────────────────
+const SHOPIFY = /^https:\/\/corner-cafe\.myshopify\.com\/admin\/oauth\/authorize\?/;
+const shop = await startShopify(accra.id, "https://admin.shopify.com/store/corner-cafe");
+if (!SHOPIFY.test(shop.location)) {
+  throw new Error(`Connect Shopify doesn't reach the store here (${shop.status} ${shop.reason || shop.location}): start the API with OKWAN_SHOPIFY_CLIENT_ID and _SECRET set`);
+}
+const shopState = pending();
+const asked = new URL(shop.location).searchParams;
+check(shopState?.c === "shopify" && shopState?.t === accra.id && asked.get("state") === shopState.s
+  && asked.get("scope") === "read_orders,read_products" && !shop.location.includes("grant_options"),
+  "Connect Shopify reaches the named store's own approval page, read-only and offline, with a state for that merchant");
+for (const [what, named] of [["no store", undefined], ["a site that is not a store", "corner-cafe.myshopify.com.evil.example"]]) {
+  const r = await startShopify(accra.id, named);
+  check(r.status === 400 && pending()?.s === shopState.s, `Connect Shopify naming ${what} starts nothing (${r.status} ${r.reason})`);
+}
+// A return from Gusto, with Gusto's state, is not a return from Shopify.
+await start(kofi.id);
+const gustoState = pending();
+const crossed = await visit(`/integrations/shopify/callback?code=c&shop=corner-cafe.myshopify.com&state=${encodeURIComponent(gustoState.s)}`, FROM_ELSEWHERE);
+check(/wasn't started in this browser/.test(crossed.reason), `a connection started for Gusto finishes nothing at Shopify's return (${crossed.reason})`);
+// Shopify's return reaches the API, which refuses what Shopify did not sign.
+await startShopify(accra.id, "corner-cafe");
+const forged = pending();
+const unsigned = await visit(`/integrations/shopify/callback?code=c&shop=corner-cafe.myshopify.com&state=${encodeURIComponent(forged.s)}&timestamp=1&hmac=${"0".repeat(64)}`, FROM_ELSEWHERE);
+check(unsigned.status === 303 && /not signed by Shopify/.test(unsigned.reason),
+  `a Shopify return Shopify did not sign is refused by the API (${unsigned.reason})`);
+jar.delete("okwan_connect");
+
 // ── HELD: every other change still says its page's mode ────────────────
 const FAKE_KEY = "0123456789abcdef01234567";
 const changes = [
@@ -326,6 +360,11 @@ for (const [label, tenant] of [["", null], [" for the sandbox merchant", made.da
   check(!GUSTO.test(r.location) && r.setConnect === null && r.reason !== "",
     `HELD: in Test mode Connect Gusto${label} starts nothing (${r.reason})`);
 }
+for (const [label, tenant] of [["", null], [" for the sandbox merchant", made.data.id]]) {
+  const r = await startShopify(tenant, "corner-cafe", { shown: "test" });
+  check(!SHOPIFY.test(r.location) && r.setConnect === null && r.reason !== "",
+    `in Test mode Connect Shopify${label} starts nothing (${r.reason})`);
+}
 const elsewhere = await visit(`/integrations/gusto/connect?tenant=${kofi.id}`, FROM_ELSEWHERE);
 check(!GUSTO.test(elsewhere.location) && elsewhere.setConnect === null,
   `HELD: in Test mode a link from another site starts nothing (${elsewhere.status})`);
@@ -335,9 +374,11 @@ check(save.status === 403, `HELD: in Test mode Test and Save stores no rail cred
 // HELD: the pages e8502e1 changed.
 const conn = await visit(`/merchants/${made.data.id}?tab=connections`);
 const gustoPage = await visit("/integrations/gusto");
+const shopifyPage = await visit("/integrations/shopify");
 check(connectOffers(conn.html).length === 0 && !conn.html.includes("Test and Save") && connectOffers(gustoPage.html).length === 0
-  && !gustoPage.html.includes("integrations/gusto/connect"),
-  "HELD: in Test mode a merchant's Connections tab and Gusto's page offer no connection");
+  && !gustoPage.html.includes("integrations/gusto/connect") && connectOffers(shopifyPage.html).length === 0
+  && !shown(shopifyPage.html).includes("myshopify.com"),
+  "HELD: in Test mode a merchant's Connections tab, Gusto's page and Shopify's page offer no connection");
 
 // FINDING 3: the pages it did not change.
 const sandboxTree = await (await fetch(`${API}/v1/tenants`, {

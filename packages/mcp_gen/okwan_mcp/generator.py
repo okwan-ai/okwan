@@ -29,7 +29,7 @@ def _env_credentials(connector: Connector) -> dict[str, str]:
     prefix = f"OKWAN_{connector.name.upper()}_"
     return {
         field: os.environ.get(f"{prefix}{field.upper()}", "")
-        for field in connector.auth.required_fields
+        for field in connector.auth.stored_fields
     }
 
 

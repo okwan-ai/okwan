@@ -26,5 +26,5 @@ def secrets_of(resolver) -> list[str]:
     the run used, so no second read of the vault."""
     return [
         v for c in all_connectors()
-        for v in resolver(c.name, tuple(c.auth.required_fields)).values() if v
+        for v in resolver(c.name, tuple(c.auth.stored_fields)).values() if v
     ]

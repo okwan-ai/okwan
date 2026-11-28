@@ -9,9 +9,11 @@ type Connected = { connected: boolean; test?: { status?: string; rows?: number; 
 
 /**
  * Where the system sends the person back. The state must match the one
- * this browser started with; the API checks it again against the tenant
- * and the signed-in account, swaps the code for tokens it keeps, and runs
- * the test read. Nothing secret reaches the browser or the result page.
+ * this browser started with, for this system; the API checks it again
+ * against the tenant and the signed-in account, swaps the code for tokens
+ * it keeps, and runs the test read. Nothing secret reaches the browser or
+ * the result page. Shopify signs its redirect, so the API is handed the
+ * query exactly as it arrived, to check the signature with Okwan's secret.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name: connector } = await params;
@@ -38,14 +40,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
   };
 
   if (url.searchParams.get("error")) return finish({ result: "declined" });
-  if (!pending || !code || !state || pending.s !== state) {
+  if (!pending || !code || !state || pending.s !== state || pending.c !== connector) {
     return finish({ result: "error", reason: "This connection wasn't started in this browser, or took over ten minutes." });
   }
   const token = await session();
   if (!token) return NextResponse.redirect(publicUrl(req, "/signup?mode=signin"), 303);
   const r = await api<Connected>(
     `/v1/tenants/${encodeURIComponent(pending.t)}/connectors/${connector}/callback`,
-    { method: "POST", session: token, body: { code, state }, navigation: true },
+    {
+      method: "POST",
+      session: token,
+      body: connector === "shopify" ? { query: url.search.replace(/^\?/, "") } : { code, state },
+      navigation: true,
+    },
   );
   if (!r.ok) return finish({ result: "error", reason: r.detail });
   const test = r.data.test ?? {};
