@@ -310,6 +310,10 @@ ADMIN_BY_TENANT: dict[tuple[str, str], tuple[str, dict | None]] = {
     ("POST", "/v1/tenants/{tenant_id}/connectors/gusto/authorize"): ("/v1/tenants/{t}/connectors/gusto/authorize", None),
     ("POST", "/v1/tenants/{tenant_id}/connectors/gusto/callback"): (
         "/v1/tenants/{t}/connectors/gusto/callback", {"code": "c", "state": "s"}),
+    ("POST", "/v1/tenants/{tenant_id}/connectors/shopify/authorize"): (
+        "/v1/tenants/{t}/connectors/shopify/authorize", {"shop_domain": "intruder.myshopify.com"}),
+    ("POST", "/v1/tenants/{tenant_id}/connectors/shopify/callback"): (
+        "/v1/tenants/{t}/connectors/shopify/callback", {"query": "code=c&shop=intruder.myshopify.com&state=s"}),
     ("POST", "/v1/tenants/{tenant_id}/connectors/{connector_name}/test"):
         ("/v1/tenants/{t}/connectors/stripe/test", None),
     ("GET", "/v1/tenants/{tenant_id}/runs/latest"): ("/v1/tenants/{t}/runs/latest", None),

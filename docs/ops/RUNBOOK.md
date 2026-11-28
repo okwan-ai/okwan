@@ -636,6 +636,50 @@ access in Gusto, and lands on *Gusto is connected* with the test read.
   API instance needs that lock in the database first
   ([known-gaps.md](../audit/known-gaps.md) G7).
 
+### Shopify (Connect Shopify)
+
+Since 1 January 2026 a store can no longer make the admin custom app whose
+token a merchant pasted in. A merchant names their store on a merchant's
+Connections (or the workspace's own), presses *Connect Shopify*, approves
+Okwan's read-only access in their Shopify admin, and lands on *Shopify is
+connected* with the test read. A token from a custom app made before 2026
+can still be pasted under *Have an access token from an older custom app?*
+
+- **Setup (owner):** Okwan's Shopify app is made in Shopify's Dev
+  Dashboard as a public app (it may stay unlisted). Its App URL is
+  `https://app.okwan.ai/integrations`; its allowed redirection URL is
+  `https://app.okwan.ai/integrations/shopify/callback`; its scopes are
+  `read_orders` and `read_products`, and no write scope. Request
+  protected customer data access (Okwan reads orders, which Shopify counts
+  as such, and no customer field) and `read_all_orders` (orders older than
+  60 days) in the Partner Dashboard. On the `okwan` Render service:
+  `OKWAN_SHOPIFY_CLIENT_ID` and `OKWAN_SHOPIFY_CLIENT_SECRET`, and once
+  Shopify approves `read_all_orders`,
+  `OKWAN_SHOPIFY_SCOPES=read_orders,read_products,read_all_orders`. Until
+  both are set the dashboard offers the pasted-token fields only, as
+  before.
+- **"Connect Shopify isn't set up on this Okwan server yet":** one of the
+  two secrets is missing. The API log names which, never its value:
+  `Connect Shopify refused: OKWAN_SHOPIFY_CLIENT_SECRET not set on this
+  server`.
+- **"Shopify's answer was not signed by Shopify for Okwan":** the secret on
+  the service is not the app's (rotated in the Dev Dashboard and not on
+  Render), or the address was made by hand. Fix the secret; the merchant
+  connects again.
+- **"Shopify answered for … not the store this connection was started
+  for":** the person is signed in to several stores and approved in
+  another. Connect again, naming the store they approve in.
+- **"Shopify granted more than read access":** the app's scopes include a
+  write scope. Remove it in the Dev Dashboard; nothing was stored.
+- **"Shopify refused the token request … connect Shopify again":** the code
+  expired, the store removed the app, or the refresh token ran out (90
+  days with no read at all). The merchant connects again.
+- **Tokens:** an access token lives an hour and is renewed when it runs out
+  or Shopify answers 401; each renewal spends the refresh token and writes
+  the new pair to the vault, under one lock in the process (G7, as Gusto).
+  A pasted token is sent as it is and never renewed; saving a typed field
+  clears a connected store's refresh token, so it cannot renew over it.
+
 ### A key or password leaked
 
 SEV1 if it is a customer's or an operator secret; SEV2 for a customer's
