@@ -120,13 +120,40 @@ async function start(tenant, opts = {}) {
   return { status: r.status, location: r.data.url ?? "", reason: r.data.detail ?? "", setConnect: r.status === 200 ? "set" : null };
 }
 
-/** What a person sees: the HTML with its scripts (the RSC payload) taken out. */
+/** What a person sees: the HTML with its script elements (the RSC payload)
+ *  taken out. A scan, not a pattern, so no spelling of a closing tag slips
+ *  through: everything from "<script" to the ">" that ends its "</script". */
 function shown(html) {
-  return html.replace(/<script[\s\S]*?<\/script>/g, "");
+  const lower = html.toLowerCase();
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const open = lower.indexOf("<script", at);
+    if (open === -1) return out + html.slice(at);
+    out += html.slice(at, open);
+    const close = lower.indexOf("</script", open);
+    if (close === -1) return out;
+    const end = lower.indexOf(">", close);
+    at = end === -1 ? html.length : end + 1;
+  }
 }
 
+/** An element's text: every character outside a tag, in one pass. */
+function textOf(fragment) {
+  let out = "";
+  let inTag = false;
+  for (const ch of fragment) {
+    if (ch === "<") inTag = true;
+    else if (ch === ">") inTag = false;
+    else if (!inTag) out += ch;
+  }
+  return out.trim();
+}
+
+/** The entities React writes in an attribute, each decoded once. */
+const ENTITIES = { amp: "&", quot: '"', "#x27": "'", lt: "<", gt: ">" };
 function decode(s) {
-  return s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+  return s.replace(/&(amp|quot|#x27|lt|gt);/g, (_, name) => ENTITIES[name]);
 }
 
 /** Where the result page's Back button goes, as a browser resolves it. */
@@ -142,8 +169,8 @@ function backOf(html) {
 function connectOffers(html, merchants = []) {
   const body = shown(html);
   const links = [...body.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
-    .filter((m) => /connect=|tab=connections/.test(m[1]) && !/^Connections$/.test(m[2].replace(/<[^>]+>/g, "").trim()))
-    .map((m) => `${decode(m[1])} "${m[2].replace(/<[^>]+>/g, "").trim().slice(0, 40)}"`);
+    .filter((m) => /connect=|tab=connections/.test(m[1]) && textOf(m[2]) !== "Connections")
+    .map((m) => `${decode(m[1])} "${textOf(m[2]).slice(0, 40)}"`);
   const names = ["Shopify", "PayPal", "Stripe", "Gusto", ...merchants].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const offer = new RegExp(`((?<!with )Connect (?:${names.join("|")})[^<"]{0,40}|Go to Connections)`, "g");
   const words = [...body.matchAll(offer)].map((m) => m[1]);
@@ -235,7 +262,8 @@ for (const [name, ch] of [["tab", "%09"], ["newline", "%0A"]]) {
 // The same through the callback, from a crafted okwan_connect cookie's `b`.
 jar.set("okwan_connect", encodeURIComponent(JSON.stringify({ s: "x", t: kofi.id, b: "/\t/evil.example/signin" })));
 const declined = await visit("/integrations/gusto/callback?error=access_denied", FROM_ELSEWHERE);
-const viaCookie = declined.location ? backOf((await visit(declined.location.replace(ORIGIN, ""))).html) : null;
+const landed = declined.location ? new URL(declined.location, BASE) : null;
+const viaCookie = landed ? backOf((await visit(`${landed.pathname}${landed.search}`)).html) : null;
 check(viaCookie !== null && viaCookie.origin === ORIGIN,
   `a crafted connect cookie's back stays on the dashboard after the return (goes to ${viaCookie?.href})`);
 jar.delete("okwan_connect");
