@@ -377,7 +377,7 @@ const gustoPage = await visit("/integrations/gusto");
 const shopifyPage = await visit("/integrations/shopify");
 check(connectOffers(conn.html).length === 0 && !conn.html.includes("Test and Save") && connectOffers(gustoPage.html).length === 0
   && !gustoPage.html.includes("integrations/gusto/connect") && connectOffers(shopifyPage.html).length === 0
-  && !shown(shopifyPage.html).includes("myshopify.com"),
+  && !shopifyPage.html.includes('name="shop"'),
   "HELD: in Test mode a merchant's Connections tab, Gusto's page and Shopify's page offer no connection");
 
 // FINDING 3: the pages it did not change.

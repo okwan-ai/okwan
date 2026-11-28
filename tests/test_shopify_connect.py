@@ -422,7 +422,7 @@ async def test_a_name_that_is_not_a_store_is_refused_before_anything_starts(api)
 
     w = api
     r = await _start(w, shop="corner-cafe.myshopify.com.evil.test")
-    assert r.status_code == 400 and "myshopify.com" in r.text
+    assert r.status_code == 400 and "Name the store by its" in r.text
     assert connect._pending == {}
 
 
