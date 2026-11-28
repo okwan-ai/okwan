@@ -37,7 +37,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
   if (!token) return NextResponse.redirect(publicUrl(req, "/signup?mode=signin"), 303);
   const r = await api<Connected>(
     `/v1/tenants/${encodeURIComponent(pending.t)}/connectors/${connector}/callback`,
-    { method: "POST", session: token, body: { code, state } },
+    { method: "POST", session: token, body: { code, state }, navigation: true },
   );
   if (!r.ok) return finish({ result: "error", reason: r.detail });
   const test = r.data.test ?? {};

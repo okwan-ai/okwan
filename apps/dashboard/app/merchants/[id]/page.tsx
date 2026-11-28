@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, testMode } from "@/lib/api";
 import { ATTENTION, missingFor, rowKey, toFinding } from "@/lib/finding";
 import { configured, connectors, railState } from "@/lib/merchants";
 import { BATCHES_DEPOSITS, shownOf } from "@/lib/file-checks";
@@ -10,6 +10,7 @@ import { ConnectionsGrid } from "../../_components/connections-grid";
 import { FilesPanel } from "../../_components/files-panel";
 import { FindingsPanel } from "../../_components/findings-panel";
 import { RunHistory } from "../../_components/run-history";
+import { SandboxRails } from "../../_components/sandbox-rails";
 
 /** The active tab's content. The layout has already checked access and
  * fetched what this reads; React's per-render cache answers here. */
@@ -30,9 +31,9 @@ export default async function MerchantPage({
   }
 
   // The same cached reads as the layout, so both agree on the default.
-  const [catalog, stored, latest] = await Promise.all([connectors(), configured(id), latestRuns(id)]);
+  const [catalog, stored, latest, testing] = await Promise.all([connectors(), configured(id), latestRuns(id), testMode()]);
   const ready = catalog.ok && stored.ok ? missingFor(railState(catalog.data, stored.data.configured)).length === 0 : true;
-  const active = tabOf(tab, defaultTab(ready, Boolean(latest?.[id])), Boolean(order || runParam));
+  const active = tabOf(tab, defaultTab(ready, Boolean(latest?.[id]), testing), Boolean(order || runParam));
 
   if (active === "files") {
     const [files, layouts, check] = await Promise.all([
@@ -50,6 +51,7 @@ export default async function MerchantPage({
   }
 
   if (active === "connections") {
+    if (testing) return <SandboxRails files={`/merchants/${encodeURIComponent(id)}?tab=files`} />;
     if (!catalog.ok || !stored.ok) return null;
     // The sheet's subtitle says how credentials are kept; no intro here.
     return (

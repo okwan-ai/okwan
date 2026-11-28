@@ -21,7 +21,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
 
   const r = await api<{ url: string; state: string }>(
     `/v1/tenants/${encodeURIComponent(tenant)}/connectors/${connector}/authorize`,
-    { method: "POST", session: token },
+    { method: "POST", session: token, navigation: true },
   );
   if (!r.ok) {
     const q = new URLSearchParams({ result: "error", reason: r.detail, back });

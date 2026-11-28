@@ -11,7 +11,8 @@ import { type TabItem, Tabs } from "./ui/tabs";
  *  means. `connected` counts the systems a check reads that are connected;
  *  `files` the merchant's imported files. Under /import, Files is active. */
 export function MerchantTabs({ connected, files, findingsBadge }: {
-  connected: number;
+  /** Null in Test mode: nothing connects there, so nothing is counted. */
+  connected: number | null;
   files: number;
   findingsBadge?: TabItem["badge"];
 }) {
@@ -22,9 +23,10 @@ export function MerchantTabs({ connected, files, findingsBadge }: {
   const base = path.split("/").slice(0, 3).join("/");
   const importing = path !== base;
   const active = importing ? "files" : tabOf(params.get("tab"), defaultTab, Boolean(params.get("order") || params.get("run")));
-  const all = connected >= FOLD_READS.length;
+  const all = connected !== null && connected >= FOLD_READS.length;
   const badge = (id: string): TabItem["badge"] => {
     if (id === "connections") {
+      if (connected === null) return undefined;
       return all
         ? { text: "✓", tone: "ok", label: "all three connected" }
         : { text: `${connected}/${FOLD_READS.length}`, tone: "neutral", label: "of Shopify, PayPal and Stripe connected" };

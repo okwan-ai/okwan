@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, testMode } from "@/lib/api";
 import { missingFor, railLabel, unconfirmedRows } from "@/lib/finding";
 import { requireTenant } from "@/lib/guard";
 import { formatMinor } from "@/lib/money";
@@ -49,7 +49,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
 }
 
 async function OverviewBody({ account, days }: { account: string; days: string }) {
-  const [all, usage] = await Promise.all([storedRuns(), myUsage(30)]);
+  const [all, usage, testing] = await Promise.all([storedRuns(), myUsage(30), testMode()]);
   if (!all) {
     return <p className="text-ink-soft">The Okwan API didn&apos;t answer. Try again in a moment.</p>;
   }
@@ -64,7 +64,7 @@ async function OverviewBody({ account, days }: { account: string; days: string }
   // month doesn't undo it.
   const surfaces = usage?.buckets.map((b) => b.surface) ?? [];
   const keySeen = surfaces.some((s) => s.startsWith("mcp:") || s.startsWith("rest:"));
-  const steps = setupSteps(runs, keySeen);
+  const steps = testing ? sandboxSteps(keySeen) : setupSteps(runs, keySeen);
   const strip = <PlanStrip usage={usage} />;
   const merchants = runs.map(toMerchantRow);
   const needYou = merchants.filter((m) => m.state !== "ok");
@@ -313,6 +313,36 @@ function setupSteps(runs: MerchantRun[], keySeen: boolean): Step[] {
       label: "Connect an agent",
       hint: "Ticks itself once a key reads over MCP or REST.",
       href: agentFor ? `/agents?merchant=${encodeURIComponent(agentFor.tenant.id)}` : "/agents",
+      done: keySeen ? true : null,
+      sticky: true,
+    },
+  ];
+}
+
+/** Test mode's steps: the sandbox connects no rails, so its merchants'
+ *  sample files take the place of connecting and running the rails check. */
+function sandboxSteps(keySeen: boolean): Step[] {
+  return [
+    {
+      id: SAMPLE_STEP,
+      label: "See a sample check",
+      hint: "A store's week, checked in seconds. Nothing to connect.",
+      href: "/sample",
+      done: null,
+    },
+    { id: "merchant", label: "Add a merchant", hint: "Each one starts with a café's sample week.", href: "/merchants?add=1", done: null },
+    {
+      id: "sandbox-files",
+      label: "Run the check on the sample files",
+      hint: "Batches against deposits, on a merchant's Files tab.",
+      href: "/merchants",
+      done: null,
+    },
+    {
+      id: "mcp",
+      label: "Connect an agent",
+      hint: "Ticks itself once a test key reads over MCP or REST.",
+      href: "/agents",
       done: keySeen ? true : null,
       sticky: true,
     },
