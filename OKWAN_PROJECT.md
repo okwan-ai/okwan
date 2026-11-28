@@ -1,5 +1,5 @@
 # OKWAN AI — Master Project File
-**Version 1.85 · November 25, 2026 · Owner: Felix, Co-Founder/CTO — Global Tech Startup LLC (US)**
+**Version 1.86 · November 28, 2026 · Owner: Felix, Co-Founder/CTO — Global Tech Startup LLC (US)**
 
 > Single source of truth for the Okwan AI platform. Every strategic, technical and brand decision lives here; personal material lives in the owner's private working pack (§7). Update the version and changelog with every major decision.
 
@@ -486,6 +486,7 @@ Competitor analysis and the moats to build are in the private working pack (2026
 ---
 
 *Changelog:*
+*v1.86: Connect Gusto works again: #86 refused its start and the redirect back as changes that did not say their page's mode (they are page visits, not a page's requests), so it ended on "Reload the page"; the two-tab check now covers both. In Test mode nothing offers to connect a rail: the sandbox reads its sample files, and rails connect on the live account.*
 *v1.85: The dashboard's Test mode: a signed-in person switches into their account's sandbox from the account menu, every page says so with a way out, keys issued there start `okw_test_`, and billing stays the live account's (§9 2026-11-25, *Test mode*). The daily mail's postal address is set to the published one.*
 *v1.84: okwan.ai shows the company's business address and email in the footer of every page, with a link to globaltechstartup.com, the same address on the privacy and terms pages, and a schema.org Organization in the head (§9 2026-11-24, *business address*).*
 *v1.83 — A sandbox per account: test keys that start `okw_test_` and reach only it, the sample week in it and in each merchant made there so the check finds its findings from the first call, no rail credentials, and its own allowance (§9 2026-11-24, *sandbox*).*
