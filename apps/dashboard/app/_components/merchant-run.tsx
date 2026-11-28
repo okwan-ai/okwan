@@ -8,6 +8,7 @@ import { type MerchantTab, tabOf } from "@/lib/merchant-tabs";
 import { formatMinor } from "@/lib/money";
 import { Button, buttonClass } from "./ui/button";
 import { IconPlay } from "./ui/icons";
+import { useTestMode } from "./test-mode";
 
 /** A result as the merchant page holds it: a stored run, or the run this
  *  page just made (which the API stored too). */
@@ -117,6 +118,7 @@ export function MerchantRunProvider({ tenantId, tenantName, fold = "rails", init
  */
 export function RunButton() {
   const { busy, shown, missing, run, defaultTab } = useMerchantRun();
+  const sandbox = useTestMode();
   const router = useRouter();
   const path = usePathname();
   const params = useSearchParams();
@@ -125,7 +127,8 @@ export function RunButton() {
   const effective = tabOf(params.get("tab"), defaultTab, Boolean(params.get("order") || runParam));
 
   if (missing.length) {
-    if (effective === "connections") return null;
+    // Nothing connects in Test mode: no Connect button stands in for Run.
+    if (sandbox || effective === "connections") return null;
     return (
       <Link
         href={`${path}?tab=connections&connect=${encodeURIComponent(missing[0])}`}

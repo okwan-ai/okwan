@@ -77,6 +77,10 @@ WEBHOOK_CHANGE = Rule("webhook:change", 20, 3600)
 WEBHOOK_TEST = Rule("webhook:test", 10, 600)
 #: An account's sandbox made, and its test keys issued.
 SANDBOX_CHANGE = Rule("sandbox:change", 20, 3600)
+#: Connections started (an OAuth approval link issued), per account: enough
+#: to connect a portfolio's merchants in a sitting, too few to crowd out
+#: anyone else's connection in flight.
+CONNECT_START = Rule("connect:start", 30, 3600)
 #: Reads of an account's events (GET /v1/events).
 EVENTS_TENANT = Rule("events:tenant", 60, 60)
 #: Decisions on open items. Each caller (a session's or a key's account) may

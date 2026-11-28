@@ -1,14 +1,34 @@
 import "server-only";
 
 /**
- * Connect buttons for systems with no key to type (Gusto). The person goes
- * to the system to approve, and comes back to /integrations/<name>/callback.
- * Between the two, a short-lived httpOnly cookie holds the state the API
- * issued, the tenant, and where to return, so a code that arrives in a
- * browser that didn't start the connection connects nothing.
+ * Connect buttons for systems with no key to type (Gusto). The page asks
+ * /api/connect/<name> (a page's own request, holding its mode and origin, so
+ * no link from another site can start one), the person goes to the system to
+ * approve, and comes back to /integrations/<name>/callback. Between the two,
+ * a short-lived httpOnly cookie holds the state the API issued, the tenant,
+ * and where to return, so a code that arrives in a browser that didn't start
+ * the connection connects nothing. What happened is handed to the result page
+ * the same way (DONE_COOKIE), never in its address, so no link can write it.
  */
 export const OAUTH_CONNECTORS = new Set(["gusto"]);
 export const CONNECT_COOKIE = "okwan_connect";
+/** What the callback found, for /integrations/<name>/done to say, once. */
+export const DONE_COOKIE = "okwan_connect_done";
+export const DONE_MAX_AGE = 300;
+
+export type Done = { result: "connected" | "declined" | "error"; reason: string; test: string; rows: string; detail: string; back: string };
+
+export function readDone(raw: string | undefined): Done | null {
+  if (!raw) return null;
+  try {
+    const d = JSON.parse(raw) as Partial<Record<keyof Done, unknown>>;
+    if (d.result !== "connected" && d.result !== "declined" && d.result !== "error") return null;
+    const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 500) : "");
+    return { result: d.result, reason: text(d.reason), test: text(d.test), rows: text(d.rows), detail: text(d.detail), back: safeBack(text(d.back)) };
+  } catch {
+    return null;
+  }
+}
 export const CONNECT_COOKIE_PATH = "/integrations";
 /** Gusto's own code lives ten minutes; so does the API's state. */
 export const CONNECT_MAX_AGE = 600;
@@ -27,9 +47,18 @@ export function readPending(raw: string | undefined): Pending | null {
   }
 }
 
-/** A path inside the dashboard, or the integrations page. Never another site. */
+/** A path inside the dashboard, or the integrations page. Never another site:
+ *  printable ASCII only (a browser drops a tab or a newline, so "/\t/x" would
+ *  become "//x"), one leading slash, no backslash, and it must resolve to the
+ *  dashboard's own origin. */
 export function safeBack(path: string | null | undefined): string {
-  return path && path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") ? path : "/integrations";
+  const fallback = "/integrations";
+  if (!path || !/^\/(?![/\\])[\x21-\x7e]*$/.test(path) || path.includes("\\")) return fallback;
+  try {
+    return new URL(path, "https://dashboard.invalid").origin === "https://dashboard.invalid" ? path : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /** The dashboard's own address for a redirect, as the browser sees it. */

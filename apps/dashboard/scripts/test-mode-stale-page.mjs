@@ -73,10 +73,13 @@ async function page(path) {
 /** Where a page visit was sent, and the reason the Connect result page is
  *  given. A visit carries no page mode: it is not a page's own request. */
 async function visit(path) {
+  jar.delete("okwan_connect_done");
   const res = await fetch(`${BASE}${path}`, { headers: { Cookie: cookie() }, redirect: "manual" });
   keep(res);
   const location = res.headers.get("location") ?? "";
-  const reason = location ? new URL(location, BASE).searchParams.get("reason") ?? "" : "";
+  // The result page is told what happened in a cookie, never its address.
+  const done = jar.get("okwan_connect_done");
+  const reason = done ? JSON.parse(decodeURIComponent(done)).reason ?? "" : "";
   return { status: res.status, location, reason };
 }
 
@@ -109,15 +112,16 @@ await post("/api/signin", { email: EMAIL, password: PASSWORD });
 check(!jar.has("okwan_mode") && (await page("/overview")).status === 200,
   "HELD: signing in again clears the mode and the account opens live");
 
-// ── HELD since: a Connect button's start and return are page visits ─────
-// They say no page's mode and act in the browser's mode now (lib/api.ts,
-// `navigation`). #86 refused them as changes that did not say, so Connect
-// Gusto ended on "Reload the page" for everyone. On this seeded API Gusto
-// is not set up: the API's own answer must come back, not the dashboard's.
+// ── HELD since: Connect Gusto reaches the API ───────────────────────────
+// #86 refused Connect Gusto's start and the redirect back as changes that
+// did not say their page's mode, so it ended on "Reload the page" for
+// everyone. The start is now the page's own request (it says its mode); the
+// return is a page visit from Gusto (lib/api.ts, `navigation`). On this
+// seeded API Gusto is not set up: the API's own answer must come back.
 const STALE = /Reload the page/;
-const started = await visit("/integrations/gusto/connect");
-check(started.status === 303 && started.location.includes("/integrations/gusto/done") && started.reason !== "" && !STALE.test(started.reason),
-  `Connect Gusto's start reaches the API from a page visit (${started.status}: ${started.reason || started.location})`);
+const started = await post("/api/connect/gusto", {}, { shown: "live" });
+check(started.status === 503 && /isn't set up/.test(started.data.detail ?? "") && !STALE.test(started.data.detail ?? ""),
+  `Connect Gusto's start reaches the API from its page (${started.status}: ${started.data.detail})`);
 jar.set("okwan_connect", JSON.stringify({ s: "state-from-this-browser", t: "ten_0000000000000000", b: "/integrations" }));
 const returned = await visit("/integrations/gusto/callback?code=c&state=state-from-this-browser");
 check(returned.status === 303 && returned.reason !== "" && !STALE.test(returned.reason),

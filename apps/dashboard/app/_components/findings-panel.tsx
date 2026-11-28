@@ -10,6 +10,7 @@ import { formatMinor } from "@/lib/money";
 import { AgentPanel } from "./agent-panel";
 import { FindingsTable, groupOf, type MerchantFilter } from "./findings-table";
 import { type Shown, useMerchantRun } from "./merchant-run";
+import { useTestMode } from "./test-mode";
 import { VerdictCard } from "./verdict-card";
 import { Card, CardBody, CardHeader, GRID } from "./ui/card";
 import { EmptyState } from "./ui/empty-state";
@@ -30,6 +31,7 @@ export function FindingsPanel({ apiBase, view = null, viewError = null, newKeys 
   newKeys?: string[];
 }) {
   const { busy, shown: current, error: currentError, missing } = useMerchantRun();
+  const sandbox = useTestMode();
   const shown = view ?? (viewError ? null : current);
   const error = viewError ? { status: 0, ...viewError } : view ? null : currentError;
   // A new ?order= on the same page (palette, drawer) remounts the result so
@@ -51,6 +53,19 @@ export function FindingsPanel({ apiBase, view = null, viewError = null, newKeys 
           Check connections →
         </Link>
       </div>
+    );
+  }
+  if (!shown && sandbox) {
+    // The sandbox connects no rails: its merchants are checked on their sample files.
+    return (
+      <EmptyState
+        icon={<IconPlay />}
+        title="In Test mode this merchant is checked on its sample files"
+        action={<Link href="?tab=files" scroll={false} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">Open the sample files</Link>}
+      >
+        Its processor&apos;s batch report and bank statement are on the Files tab, with the check that pairs them. Rails
+        connect on your live account.
+      </EmptyState>
     );
   }
   if (!shown) {

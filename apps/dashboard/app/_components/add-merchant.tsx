@@ -5,11 +5,14 @@ import { useState } from "react";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/dialog";
 import { IconPlus } from "./ui/icons";
+import { useTestMode } from "./test-mode";
 
 /** "Add merchant" and its modal. `?add=1` opens it on arrival, so other
- *  pages can link straight to it. A new merchant opens on its Connections. */
+ *  pages can link straight to it. A new merchant opens on its Connections;
+ *  in Test mode, on its sample files, since nothing connects there. */
 export function AddMerchant({ variant = "primary" }: { variant?: "primary" | "secondary" } = {}) {
   const router = useRouter();
+  const sandbox = useTestMode();
   const path = usePathname();
   const params = useSearchParams();
   const [open, setOpen] = useState(params.get("add") === "1");
@@ -37,7 +40,7 @@ export function AddMerchant({ variant = "primary" }: { variant?: "primary" | "se
     setBusy(false);
     if (!res.ok) return setError(data.detail ?? "something went wrong");
     setOpen(false);
-    router.push(`/merchants/${encodeURIComponent(data.id)}?tab=connections`);
+    router.push(`/merchants/${encodeURIComponent(data.id)}?tab=${sandbox ? "files" : "connections"}`);
     router.refresh();
   }
 

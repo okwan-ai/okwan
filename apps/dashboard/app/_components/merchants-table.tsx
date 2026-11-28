@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ago, FOLD_READS, missingFor, railLabel, type RunDigest, SURFACE_LABEL } from "@/lib/finding";
 import { owedAmount, RunStatus } from "./merchant-status";
 import { RailStrip } from "./rail-strip";
+import { useTestMode } from "./test-mode";
 import { BrandMark } from "./ui/brand-mark";
 import { Card, CardHeader } from "./ui/card";
 import { EmptyState } from "./ui/empty-state";
@@ -32,8 +33,12 @@ export type MerchantRow = {
 
 const at = (id: string, query: string) => `/merchants/${encodeURIComponent(id)}?${query}`;
 
-/** The one thing to do next for a merchant that needs you. */
-export function nextStep(r: MerchantRow): { label: string; href: string } {
+/** The one thing to do next for a merchant that needs you. In Test mode no
+ *  rail connects: a merchant's sample files are what it checks. */
+export function nextStep(r: MerchantRow, sandbox = false): { label: string; href: string } {
+  if (sandbox && (r.state === "skipped" || r.state === "none")) {
+    return { label: "Open the sample files →", href: at(r.id, "tab=files") };
+  }
   if (r.state === "skipped") {
     const missing = r.known ? missingFor(r) : [];
     if (missing.length) return { label: `Connect ${railLabel(missing[0])} →`, href: at(r.id, `tab=connections&connect=${missing[0]}`) };
@@ -77,12 +82,21 @@ function lastCheck(r: MerchantRow): string {
  *  muted tile when not. The column header names the system. */
 function SystemCell({ r, name }: { r: MerchantRow; name: string }) {
   const label = railLabel(name);
+  const sandbox = useTestMode();
   if (!r.known) return <span className="text-xs text-ink-soft">Unknown</span>;
   if (r.ready.includes(name)) {
     return (
       <span className="inline-flex min-h-11 items-center">
         <BrandMark name={name} label={label} size={24} tile />
         <span className="sr-only">{label} connected</span>
+      </span>
+    );
+  }
+  if (sandbox) {
+    return (
+      <span className="inline-flex min-h-11 items-center">
+        <BrandMark name={name} label={label} size={24} tile muted />
+        <span className="sr-only">{label} not connected: the sandbox reads sample files</span>
       </span>
     );
   }
@@ -205,6 +219,7 @@ export function MerchantList({ rows, mode }: { rows: MerchantRow[]; mode: "full"
 }
 
 function NeedsYou({ rows }: { rows: MerchantRow[] }) {
+  const sandbox = useTestMode();
   return (
     <>
       <div className="hidden sm:block">
@@ -219,7 +234,7 @@ function NeedsYou({ rows }: { rows: MerchantRow[] }) {
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((r) => {
-              const next = nextStep(r);
+              const next = nextStep(r, sandbox);
               return (
                 <tr key={r.id} className="hover:bg-canvas/60">
                   <Td><MerchantName r={r} /></Td>
@@ -238,7 +253,7 @@ function NeedsYou({ rows }: { rows: MerchantRow[] }) {
       </div>
       <RowCardList label="Merchants that need you">
         {rows.map((r) => {
-          const next = nextStep(r);
+          const next = nextStep(r, sandbox);
           return (
             <RowCard
               key={r.id}

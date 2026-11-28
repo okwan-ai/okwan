@@ -8,7 +8,7 @@ import { myUsage } from "@/lib/usage";
 import { Sidebar } from "./_components/sidebar";
 import { IdleGuard } from "./_components/idle-guard";
 import { SupportPanel } from "./_components/support-panel";
-import { ModeStamp, TestModeBanner } from "./_components/test-mode";
+import { ModeStamp, TestModeBanner, TestModeProvider } from "./_components/test-mode";
 import { TopBar } from "./_components/top-bar";
 import { OkwanLogo } from "./_components/ui/mark";
 import "./globals.css";
@@ -54,6 +54,7 @@ export default async function RootLayout({
           Skip to content
         </a>
         {tree ? (
+          <TestModeProvider on={testing}>
           <div className="min-[900px]:flex">
             <ModeStamp mode={testing ? "test" : "live"} />
             <Sidebar
@@ -79,6 +80,7 @@ export default async function RootLayout({
             <SupportPanel topBar={<TopBar account={tree.self.name} openFindings={openFindings} testMode={testing} docked />} />
             <IdleGuard />
           </div>
+          </TestModeProvider>
         ) : (
           <SignedOut>{children}</SignedOut>
         )}

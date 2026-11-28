@@ -1,9 +1,21 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 type Mode = "test" | "live";
+
+/** Whether the page is shown in Test mode, for the client components that
+ *  would otherwise offer to connect a rail: the sandbox holds none. */
+const TestModeContext = createContext(false);
+
+export function TestModeProvider({ on, children }: { on: boolean; children: React.ReactNode }) {
+  return <TestModeContext.Provider value={on}>{children}</TestModeContext.Provider>;
+}
+
+export function useTestMode(): boolean {
+  return useContext(TestModeContext);
+}
 
 /** The mode this page was shown in, and whether it is switching now. */
 let pageMode: Mode = "live";
