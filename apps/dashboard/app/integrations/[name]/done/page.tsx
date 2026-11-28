@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { connectCopy } from "@/lib/connect-copy";
 import { railLabel } from "@/lib/finding";
 import { requireTenant } from "@/lib/guard";
 import { DONE_COOKIE, readDone } from "@/lib/oauth-connect";
@@ -9,7 +10,7 @@ import { PageHeader } from "../../../_components/ui/page-header";
 
 export const metadata = { title: "Connect" };
 
-const KNOWN = new Set(["gusto"]);
+const KNOWN = new Set(["gusto", "shopify"]);
 
 /** Where a Connect button lands: connected and what the test read, or why
  *  not. What it says comes from the callback's cookie, never the address, so
@@ -19,6 +20,7 @@ export default async function ConnectDone({ params }: { params: Promise<{ name: 
   const { name: connector } = await params;
   if (!KNOWN.has(connector)) notFound();
   const label = railLabel(connector);
+  const copy = connectCopy(connector);
   const done = readDone((await cookies()).get(DONE_COOKIE)?.value);
   if (!done) {
     return (
@@ -47,8 +49,8 @@ export default async function ConnectDone({ params }: { params: Promise<{ name: 
           <p className="text-sm">
             {connected
               ? q.test === "rows"
-                ? `Okwan read ${q.rows || "some"} ${q.rows === "1" ? "payroll" : "payrolls"} from ${label} as its test. It reads only; it can't run payroll or change anything.`
-                : q.detail || `The connection works. ${label} returned no payrolls in the window Okwan reads by default.`
+                ? `Okwan read ${q.rows || "some"} ${q.rows === "1" ? copy.one : copy.many} from ${label} as its test. It reads only; it ${copy.cannot}.`
+                : q.detail || `The connection works. ${label} returned no ${copy.many} in the window Okwan reads by default.`
               : q.result === "declined"
                 ? `Access wasn't approved in ${label}, so nothing was connected.`
                 : q.reason || "Something went wrong. Connect again from the same browser."}

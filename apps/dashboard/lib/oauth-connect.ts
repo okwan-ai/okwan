@@ -1,7 +1,8 @@
 import "server-only";
 
 /**
- * Connect buttons for systems with no key to type (Gusto). The page asks
+ * Connect buttons for systems with no key to type (Gusto), or whose own way
+ * in is an app the business approves (Shopify). The page asks
  * /api/connect/<name> (a page's own request, holding its mode and origin, so
  * no link from another site can start one), the person goes to the system to
  * approve, and comes back to /integrations/<name>/callback. Between the two,
@@ -10,7 +11,7 @@ import "server-only";
  * the connection connects nothing. What happened is handed to the result page
  * the same way (DONE_COOKIE), never in its address, so no link can write it.
  */
-export const OAUTH_CONNECTORS = new Set(["gusto"]);
+export const OAUTH_CONNECTORS = new Set(["gusto", "shopify"]);
 export const CONNECT_COOKIE = "okwan_connect";
 /** What the callback found, for /integrations/<name>/done to say, once. */
 export const DONE_COOKIE = "okwan_connect_done";
@@ -30,16 +31,20 @@ export function readDone(raw: string | undefined): Done | null {
   }
 }
 export const CONNECT_COOKIE_PATH = "/integrations";
-/** Gusto's own code lives ten minutes; so does the API's state. */
+/** Gusto's own code lives ten minutes; so does the API's state, for both. */
 export const CONNECT_MAX_AGE = 600;
 
-export type Pending = { s: string; t: string; b: string };
+/** The state the API issued, the tenant, where to return, and the system it
+ *  was started for: a return from Gusto never finishes one started for
+ *  Shopify, nor the other way round (the API checks the same). */
+export type Pending = { s: string; t: string; b: string; c: string };
 
 export function readPending(raw: string | undefined): Pending | null {
   if (!raw) return null;
   try {
     const p = JSON.parse(raw) as Partial<Pending>;
-    return typeof p.s === "string" && typeof p.t === "string" && typeof p.b === "string" && safeBack(p.b) === p.b
+    return typeof p.s === "string" && typeof p.t === "string" && typeof p.b === "string" && safeBack(p.b) === p.b &&
+      typeof p.c === "string" && OAUTH_CONNECTORS.has(p.c)
       ? (p as Pending)
       : null;
   } catch {

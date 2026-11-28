@@ -28,7 +28,7 @@ import okwan_gusto.connector  # registers the connector; handed the store below
 import okwan_paystack.connector  # noqa: F401  (registers the connector)
 import okwan_paypal.connector  # noqa: F401  (registers the connector)
 import okwan_postgres.connector  # noqa: F401  (registers the connector)
-import okwan_shopify.connector  # noqa: F401  (registers the connector)
+import okwan_shopify.connector  # registers the connector; handed the store below
 import okwan_square.connector  # noqa: F401  (registers the connector)
 import okwan_stripe.connector  # noqa: F401  (registers the connector)
 import okwan_whatsapp.connector  # noqa: F401  (registers the connector)
@@ -157,8 +157,10 @@ class ConnectorInfo(BaseModel):
     #: The SQL tables this connector generates (connector.resource), the
     #: same set the query layer serves and the hosted MCP describes.
     sql_tables: list[str]
-    #: How a person connects it: "fields" typed into the dashboard, or
-    #: "oauth", a Connect button that sends them to the system to approve.
+    #: How a person connects it: "fields" typed into the dashboard,
+    #: "oauth", a Connect button that sends them to the system to approve,
+    #: or "oauth_or_fields", either (Shopify: Connect Shopify, or a token
+    #: from a custom app made before 2026, typed).
     connect: str = "fields"
     #: Operations that are not read-only ("messages.send_text"). A
     #: reconciliation may not be declared over one; connector REST mounts
@@ -193,7 +195,7 @@ async def list_connectors() -> list[ConnectorInfo]:
 async def _credentials(connector: Connector, tenant) -> dict[str, str]:
     """Vault lookup for the authenticated tenant. Never from the request."""
     return await load_credentials(
-        tenant, connector.name, connector.auth.required_fields
+        tenant, connector.name, connector.auth.stored_fields
     )
 
 
@@ -251,6 +253,7 @@ for _connector in all_connectors():
 # Imported files are read from the same store the vault uses.
 okwan_files.connector.use_store(_get_store)
 okwan_gusto.connector.use_store(_get_store)
+okwan_shopify.connector.use_store(_get_store)
 
 
 # Reconciliations span connectors, so they mount as one router rather

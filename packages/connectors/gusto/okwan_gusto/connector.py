@@ -39,6 +39,7 @@ from okwan_core import (
     RateLimitProfile,
     register,
 )
+from okwan_core.renewal import write_renewed, writing
 
 from . import auth as gusto_auth
 from .auth import GustoOAuth, Tokens
@@ -71,15 +72,26 @@ def use_store(getter: Callable[[], Any]) -> None:
 
 
 async def save_tokens(tenant_id: str, tokens: Tokens, company_uuid: str | None = None) -> None:
-    """Write a pair (and on first connect, the company) to the tenant's vault."""
+    """Write a company's first pair, and the company, to the tenant's vault:
+    Connect Gusto's callback, which replaces whatever was there."""
     if _store is None:
         return
     store = _store()
     fields = tokens.fields()
     if company_uuid is not None:
         fields["company_uuid"] = company_uuid
-    for name, value in fields.items():
-        await store.put_credential(tenant_id, "gusto", name, value)
+    async with writing(tenant_id, "gusto"):
+        for name, value in fields.items():
+            await store.put_credential(tenant_id, "gusto", name, value)
+
+
+async def save_renewed(tenant_id: str, tokens: Tokens, spent: str, company_uuid: str) -> bool:
+    """Write a renewed pair back only over the pair it renewed: a company
+    connected again while the read ran keeps its own tokens."""
+    if _store is None:
+        return False
+    return await write_renewed(_store(), tenant_id, "gusto",
+                               {"refresh_token": spent, "company_uuid": company_uuid}, tokens.fields())
 
 
 def _gusto_context(connector: Connector, credentials: dict[str, str]) -> ConnectorContext:
@@ -91,8 +103,8 @@ def _gusto_context(connector: Connector, credentials: dict[str, str]) -> Connect
     async def persist(tokens: Tokens) -> None:
         # The platform sets ctx.tenant_id after this factory returns, and a
         # renewal happens during a request, so it is read then, not now.
-        if ctx.tenant_id:
-            await save_tokens(ctx.tenant_id, tokens)
+        if ctx.tenant_id and auth.spent:
+            await save_renewed(ctx.tenant_id, tokens, auth.spent, credentials["company_uuid"])
 
     auth.on_rotate = persist  # type: ignore[attr-defined]
     return ctx

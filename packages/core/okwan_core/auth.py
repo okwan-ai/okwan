@@ -18,6 +18,17 @@ class AuthAdapter:
     """Base adapter. Subclasses define `required_fields` and `bind`."""
 
     required_fields: tuple[str, ...] = ()
+    #: Fields a connection may hold beyond the required ones, written by the
+    #: connector's own Connect flow and never typed: Shopify's refresh token
+    #: and when its access token runs out, which a pasted token has not.
+    #: Read with the required ones wherever credentials are loaded
+    #: (`stored_fields`); never needed for a connection to count as made.
+    optional_fields: tuple[str, ...] = ()
+
+    @property
+    def stored_fields(self) -> tuple[str, ...]:
+        """Every field a connection may hold: what a credential load reads."""
+        return self.required_fields + tuple(f for f in self.optional_fields if f not in self.required_fields)
 
     def validate(self, credentials: dict[str, str]) -> None:
         missing = [f for f in self.required_fields if not credentials.get(f)]

@@ -87,7 +87,9 @@ def _only_vault_values(calls: list[dict[str, str]]) -> None:
     assert calls, "no connector was reached; the test proves nothing"
     allowed = {v for fields in VAULT.values() for v in fields.values()}
     for creds in calls:
-        assert set(creds.values()) <= allowed, creds
+        # A field the vault does not hold (an optional one) loads empty:
+        # nothing from the environment or a header fills it.
+        assert {v for v in creds.values() if v} <= allowed, creds
 
 
 # ── the key is required ─────────────────────────────────────────────

@@ -379,12 +379,36 @@ async def key_revoke(key_id: str) -> None:
         await store.close()
 
 
+def _written_by_connect(connector: str) -> tuple[str, ...]:
+    """The fields a connector's Connect flow writes and nobody types (its
+    adapter's optional_fields: Shopify's refresh token and expiry), read
+    from its declaration; none for a connector this install does not have."""
+    import importlib
+
+    from okwan_core import get
+
+    try:
+        importlib.import_module(f"okwan_{connector}.connector")
+        return tuple(get(connector).auth.optional_fields)
+    except (ImportError, KeyError):
+        return ()
+
+
 async def cred_set(tenant_id: str, connector: str, field_name: str) -> None:
     """Value is prompted, never passed as an argument.
 
     A secret on the command line lands in shell history and in the
     process table where any other user on the box can read it.
+
+    As through the API: a field a Connect flow writes is never typed, and a
+    typed field clears them, so a typed token is never renewed over by the
+    refresh token it replaces.
     """
+    from okwan_core.renewal import writing
+
+    connect_fields = _written_by_connect(connector)
+    if field_name in connect_fields:
+        sys.exit(f"{connector}.{field_name} is written by its Connect button, never typed")
     value = getpass.getpass(f"{connector}.{field_name}: ")
     if not value:
         sys.exit("empty value")
@@ -392,7 +416,10 @@ async def cred_set(tenant_id: str, connector: str, field_name: str) -> None:
     try:
         if await store.get_tenant(tenant_id) is None:
             sys.exit(f"no such tenant: {tenant_id}")
-        await store.put_credential(tenant_id, connector, field_name, value)
+        async with writing(tenant_id, connector):
+            await store.put_credential(tenant_id, connector, field_name, value)
+            for name in connect_fields:
+                await store.put_credential(tenant_id, connector, name, "")
         print(f"stored {connector}.{field_name} for {tenant_id}")
     finally:
         await store.close()

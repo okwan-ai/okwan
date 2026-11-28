@@ -1818,7 +1818,9 @@ async def resolver_for(store: Store, tenant_id: str, connectors=None):
     """
     from okwan_core import all_connectors
 
-    wanted = {c.name: c.auth.required_fields for c in connectors or all_connectors()}
+    # Every field a connection may hold, the optional ones a Connect flow
+    # writes among them (a refresh token), so a run can renew what it holds.
+    wanted = {c.name: c.auth.stored_fields for c in connectors or all_connectors()}
     loaded: dict[tuple[str, str], str] = {
         (connector, field): value
         for connector, creds in (await store.credentials_many(tenant_id, wanted)).items()
