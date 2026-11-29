@@ -48,6 +48,7 @@ from okwan_api.billing import build_router as build_billing_router
 from okwan_api.exceptions import build_router as build_exceptions_router
 from okwan_api.imports import build_router as build_imports_router
 from okwan_api.connect import build_router as build_connect_router
+from okwan_api.shopify_webhooks import build_router as build_shopify_webhooks_router
 from okwan_api.imports import sweeper as imports_sweeper
 from okwan_api.access import sweeper as access_sweeper
 from okwan_api.notify import build_router as build_notify_router
@@ -270,6 +271,7 @@ app.include_router(build_ops_router())
 app.include_router(build_billing_router())
 app.include_router(build_imports_router())
 app.include_router(build_connect_router())
+app.include_router(build_shopify_webhooks_router())
 app.include_router(build_sample_router())
 app.include_router(build_notify_router())
 app.include_router(build_webhooks_router())

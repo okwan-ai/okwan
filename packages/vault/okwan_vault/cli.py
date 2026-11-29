@@ -418,8 +418,8 @@ async def cred_set(tenant_id: str, connector: str, field_name: str) -> None:
             sys.exit(f"no such tenant: {tenant_id}")
         async with writing(tenant_id, connector):
             await store.put_credential(tenant_id, connector, field_name, value)
-            for name in connect_fields:
-                await store.put_credential(tenant_id, connector, name, "")
+            if connect_fields:
+                await store.forget_credentials(tenant_id, connector, connect_fields)
         print(f"stored {connector}.{field_name} for {tenant_id}")
     finally:
         await store.close()

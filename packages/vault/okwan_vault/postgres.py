@@ -954,6 +954,42 @@ class PostgresStore:
             out.setdefault(r["connector"], []).append(r["field_name"])
         return out
 
+    async def forget_credentials(
+        self, tenant_id: str, connector: str, fields: Collection[str] | None = None
+    ) -> int:
+        """Delete a connection's stored fields (all of them, or `fields`):
+        gone, not emptied, so the connector no longer reads as connected."""
+        async with self._scoped(tenant_id) as con:
+            if fields is None:
+                gone = await con.fetch(
+                    "DELETE FROM credentials WHERE tenant_id = $1 AND connector = $2 RETURNING field_name",
+                    tenant_id, connector)
+            else:
+                gone = await con.fetch(
+                    "DELETE FROM credentials WHERE tenant_id = $1 AND connector = $2 "
+                    "AND field_name = ANY($3::text[]) RETURNING field_name",
+                    tenant_id, connector, list(fields))
+        return len(gone)
+
+    async def forget_checks(self, tenant_id: str, names: Collection[str]) -> int:
+        """Delete everything these checks made for a tenant, in one
+        transaction: its stored runs, the decisions and suggestions on their
+        items, and the events made from them (as `delete_import` does for a
+        file's checks)."""
+        named = list(names)
+        async with self._scoped(tenant_id) as con:
+            await con.execute(_RUNS_FIRST)
+            gone = await con.fetch(
+                "DELETE FROM reconciliation_runs WHERE tenant_id = $1 AND name = ANY($2::text[]) RETURNING id",
+                tenant_id, named)
+            await con.execute("DELETE FROM exception_decisions WHERE tenant_id = $1 AND name = ANY($2::text[])",
+                              tenant_id, named)
+            await con.execute("DELETE FROM exception_suggestions WHERE tenant_id = $1 AND name = ANY($2::text[])",
+                              tenant_id, named)
+            await con.execute("DELETE FROM webhook_events WHERE merchant_id = $1 AND check_name = ANY($2::text[])",
+                              tenant_id, named)
+        return len(gone)
+
     async def key_owner(self, key_id: str) -> str | None:
         return await self.pool.fetchval(
             "SELECT tenant_id FROM api_keys WHERE id = $1", key_id

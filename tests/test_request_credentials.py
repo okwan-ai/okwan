@@ -122,7 +122,12 @@ def test_every_route_that_can_read_a_rail_requires_a_key():
               "/redoc", "/v1/sample/reconciliations/across/{name}",
               # The mail's unsubscribe link: a token in place of a key, and
               # it reaches no rail (tests/test_daily_checks.py).
-              "/v1/unsubscribe"}
+              "/v1/unsubscribe",
+              # Shopify's webhooks: Shopify's signature with Okwan's app
+              # secret instead of a key; they read no rail, and only delete
+              # or record for the store the signed body names
+              # (tests/test_shopify_webhooks.py).
+              "/v1/connectors/shopify/webhooks"}
     # The operator console's gate: a dashboard session whose login is on the
     # allowlist (tests/test_ops.py), which reaches no rail.
     # Billing's gate: the dashboard session of the paying account itself,

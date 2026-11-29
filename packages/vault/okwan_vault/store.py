@@ -104,6 +104,10 @@ class Store(Protocol):
         self, tenant_id: str, wanted: dict[str, tuple[str, ...]]
     ) -> dict[str, dict[str, str]]: ...
     async def connectors_configured(self, tenant_id: str) -> dict[str, list[str]]: ...
+    async def forget_credentials(
+        self, tenant_id: str, connector: str, fields: Collection[str] | None = None
+    ) -> int: ...
+    async def forget_checks(self, tenant_id: str, names: Collection[str]) -> int: ...
     async def record_request(self, tenant_id: str, surface: str) -> None: ...
     async def usage_since(self, root_id: str, since) -> int: ...
     async def surface_usage_since(self, root_id: str, since, surface: str) -> int: ...
@@ -1099,6 +1103,35 @@ class MemoryStore:
             if tid == tenant_id:
                 out.setdefault(connector, []).append(field_name)
         return out
+
+    async def forget_credentials(
+        self, tenant_id: str, connector: str, fields: Collection[str] | None = None
+    ) -> int:
+        """Delete a connection's stored fields (all of them, or `fields`):
+        gone, not emptied, so the connector no longer reads as connected."""
+        gone = [k for k in self._creds
+                if k[0] == tenant_id and k[1] == connector and (fields is None or k[2] in fields)]
+        for k in gone:
+            del self._creds[k]
+        return len(gone)
+
+    async def forget_checks(self, tenant_id: str, names: Collection[str]) -> int:
+        """Delete everything these checks made for a tenant: its stored runs,
+        the decisions and suggestions on their items, whose notes and
+        evidence may quote them, and the events made from them. For data a
+        system asked to have removed (Shopify's redaction), as a deleted
+        file takes what was made from it."""
+        named = set(names)
+        runs = [k for k, r in self._runs.items() if r.tenant_id == tenant_id and r.name in named]
+        for run_id in runs:
+            del self._runs[run_id]
+        self._decisions = [d for d in self._decisions if not (d.tenant_id == tenant_id and d.name in named)]
+        self._suggestions = {k: x for k, x in self._suggestions.items()
+                             if not (x.tenant_id == tenant_id and x.name in named)}
+        self._events = {k: e for k, e in self._events.items()
+                        if not (e["merchant_id"] == tenant_id and e["check_name"] in named)}
+        self._prune_deliveries()
+        return len(runs)
 
     async def key_owner(self, key_id: str) -> str | None:
         record = self._keys.get(key_id)

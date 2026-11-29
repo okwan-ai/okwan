@@ -230,8 +230,9 @@ def build_router() -> APIRouter:
                 )
                 # A typed field replaces what a Connect flow wrote: left in
                 # place, its refresh token would renew over the pasted token.
-                for name in connector.auth.optional_fields:
-                    await get_store().put_credential(tenant_id, body.connector, name, "")
+                if connector.auth.optional_fields:
+                    await get_store().forget_credentials(tenant_id, body.connector,
+                                                         connector.auth.optional_fields)
         except SandboxRefused as exc:
             raise HTTPException(403, str(exc)) from None
         # A reused reconciliation result was read with the old credential.

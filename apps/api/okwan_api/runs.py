@@ -30,7 +30,7 @@ from okwan_recon.across import AcrossRails
 from okwan_recon.engine import ref_paths
 from okwan_recon.exceptions import carry, holds, items_by_key, open_summary, version
 from okwan_recon.paging import MAX_ROWS
-from okwan_recon.registry import all_reconciliations
+from okwan_recon.registry import all_across, all_reconciliations
 from okwan_recon.registry import get as get_reconciliation
 from okwan_vault import FilesGone, RunRecord
 
@@ -156,6 +156,21 @@ def reads_files(spec) -> bool:
     if isinstance(spec, AcrossRails):
         return any(reads_files(get_reconciliation(rail.reconciliation)) for rail in spec.rails)
     return FILES in (spec.left.connector, spec.right.connector)
+
+
+def reads_connector(spec, connector: str) -> bool:
+    """Whether a check, pair or fold, reads `connector` on any side."""
+    if isinstance(spec, AcrossRails):
+        return any(reads_connector(get_reconciliation(rail.reconciliation), connector) for rail in spec.rails)
+    return connector in (spec.left.connector, spec.right.connector)
+
+
+def checks_reading(connector: str) -> list[str]:
+    """Every check that reads `connector`, pairs and folds, by the name its
+    stored runs, decisions and events carry: what Okwan made from that
+    system's data, for when the system asks to have it removed."""
+    specs = [*all_reconciliations(), *all_across()]
+    return sorted({spec.name for spec in specs if reads_connector(spec, connector)})
 
 
 def file_check_names() -> list[str]:

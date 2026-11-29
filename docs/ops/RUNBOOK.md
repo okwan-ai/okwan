@@ -687,6 +687,30 @@ can still be pasted under *Have an access token from an older custom app?*
   instance, G7, as Gusto). A pasted token is sent as it is and never
   renewed; saving a typed field (dashboard, API or `cred set`) clears a
   connected store's refresh token, so it cannot renew over it.
+- **Shopify's webhooks** come to `https://api.okwan.ai/v1/connectors/shopify/webhooks`.
+  In the app's configuration (Dev Dashboard) set that address for the three
+  compliance topics (`customers/data_request`, `customers/redact`,
+  `shop/redact`) and subscribe `app/uninstalled` to it, in the app's webhook
+  API version. Each is signed with the app's secret; one that is not is
+  refused with 401, which Shopify's review checks. What each does, for every
+  account connected to that store:
+  - `app/uninstalled`: the store's tokens are deleted; the connection reads
+    as not connected. The store's name stays until its redaction.
+  - `shop/redact` (48 hours later): the connection and everything Okwan made
+    from the store's data are deleted (results of the checks that read
+    Shopify, the decisions and suggestions on them, their events).
+  - `customers/redact`: the same results are deleted; the connection stays,
+    and the next check reads the store again (G34 says why it is all of
+    them).
+  - `customers/data_request`: a sev3 ticket in the support inbox, mailed as
+    any escalation, with the store, the request id and the orders. Answer
+    the account within 30 days: Okwan holds no customer details, only those
+    orders' numbers, dates and amounts in check results. The ticket has a
+    draft reply.
+  A failure answers 500 and Shopify sends it again; the log names the topic
+  and store, never the body. `… cannot be opened with this server's key`:
+  one connection sealed under another key was passed over; check by hand
+  whether it is that store's and delete its results if so.
 - **The local MCP server** (`okwan-mcp`, environment credentials) uses the
   access token in its environment as it is and never renews it: it has
   nowhere to keep a renewed pair. Give it a pasted custom-app token, or use
