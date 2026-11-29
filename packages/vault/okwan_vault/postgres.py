@@ -954,6 +954,69 @@ class PostgresStore:
             out.setdefault(r["connector"], []).append(r["field_name"])
         return out
 
+    async def forget_credentials(
+        self, tenant_id: str, connector: str, fields: Collection[str] | None = None
+    ) -> int:
+        """Delete a connection's stored fields (all of them, or `fields`):
+        gone, not emptied, so the connector no longer reads as connected."""
+        async with self._scoped(tenant_id) as con:
+            if fields is None:
+                gone = await con.fetch(
+                    "DELETE FROM credentials WHERE tenant_id = $1 AND connector = $2 RETURNING field_name",
+                    tenant_id, connector)
+            else:
+                gone = await con.fetch(
+                    "DELETE FROM credentials WHERE tenant_id = $1 AND connector = $2 "
+                    "AND field_name = ANY($3::text[]) RETURNING field_name",
+                    tenant_id, connector, list(fields))
+        return len(gone)
+
+    async def note_connected_store(self, tenant_id: str, connector: str, store: str, at: datetime) -> None:
+        """A store this tenant connected through Okwan's own app, and when."""
+        await self.pool.execute(
+            "INSERT INTO connected_stores (tenant_id, connector, store, connected_at) VALUES ($1, $2, $3, $4) "
+            "ON CONFLICT (tenant_id, connector, store) DO UPDATE SET connected_at = EXCLUDED.connected_at",
+            tenant_id, connector, store, at)
+
+    async def store_connections(self, connector: str, store: str) -> list[tuple[str, datetime]]:
+        """Every tenant that connected this store through Okwan's app, with
+        when it last did, oldest first."""
+        rows = await self.pool.fetch(
+            "SELECT tenant_id, connected_at FROM connected_stores WHERE connector = $1 AND store = $2 "
+            "ORDER BY connected_at, tenant_id", connector, store)
+        return [(r["tenant_id"], r["connected_at"]) for r in rows]
+
+    async def mark_store_redacted(self, tenant_id: str, connector: str, store: str, at: datetime) -> None:
+        await self.pool.execute(
+            "UPDATE connected_stores SET redacted_at = $4 WHERE tenant_id = $1 AND connector = $2 AND store = $3",
+            tenant_id, connector, store, at)
+
+    async def redacted_since(self, tenant_id: str, connector: str, since: datetime) -> bool:
+        """Whether a redaction reached this tenant's stores of `connector` at
+        or after `since`: a run that started then read what it erased."""
+        return bool(await self.pool.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM connected_stores WHERE tenant_id = $1 AND connector = $2 "
+            "AND redacted_at >= $3)", tenant_id, connector, since))
+
+    async def forget_checks(self, tenant_id: str, names: Collection[str]) -> int:
+        """Delete everything these checks made for a tenant, in one
+        transaction: its stored runs, the decisions and suggestions on their
+        items, and the events made from them (as `delete_import` does for a
+        file's checks)."""
+        named = list(names)
+        async with self._scoped(tenant_id) as con:
+            await con.execute(_RUNS_FIRST)
+            gone = await con.fetch(
+                "DELETE FROM reconciliation_runs WHERE tenant_id = $1 AND name = ANY($2::text[]) RETURNING id",
+                tenant_id, named)
+            await con.execute("DELETE FROM exception_decisions WHERE tenant_id = $1 AND name = ANY($2::text[])",
+                              tenant_id, named)
+            await con.execute("DELETE FROM exception_suggestions WHERE tenant_id = $1 AND name = ANY($2::text[])",
+                              tenant_id, named)
+            await con.execute("DELETE FROM webhook_events WHERE merchant_id = $1 AND check_name = ANY($2::text[])",
+                              tenant_id, named)
+        return len(gone)
+
     async def key_owner(self, key_id: str) -> str | None:
         return await self.pool.fetchval(
             "SELECT tenant_id FROM api_keys WHERE id = $1", key_id

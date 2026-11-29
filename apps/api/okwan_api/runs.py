@@ -30,7 +30,7 @@ from okwan_recon.across import AcrossRails
 from okwan_recon.engine import ref_paths
 from okwan_recon.exceptions import carry, holds, items_by_key, open_summary, version
 from okwan_recon.paging import MAX_ROWS
-from okwan_recon.registry import all_reconciliations
+from okwan_recon.registry import all_across, all_reconciliations
 from okwan_recon.registry import get as get_reconciliation
 from okwan_vault import FilesGone, RunRecord
 
@@ -73,11 +73,23 @@ async def record_run(
             status, summary, rows = "failed", None, None
             secrets = secrets_of(resolver) if resolver is not None else []
             err = scrub(str(error), secrets)
+        shopify = status == "ok" and reads_connector(spec, "shopify")
+        if shopify and await get_store().redacted_since(tenant.id, "shopify", started):
+            logger.info("run of %s not kept for %s: the store's data was redacted while it read",
+                        spec.name, tenant.id)
+            return None
         rec = await get_store().add_run(
             tenant.id, kind=kind, name=spec.name, surface=surface, status=status,
             started_at=started, finished_at=run_clock(), summary=summary, rows=rows,
             error=err, reads_files=reads_files(spec), files=files_read(spec, result),
         )
+        if shopify and await get_store().redacted_since(tenant.id, "shopify", started):
+            # The redaction came between the look above and the store: it
+            # marks before it deletes, so what it missed is deleted now.
+            await get_store().forget_checks(tenant.id, checks_reading("shopify"))
+            logger.info("run of %s not kept for %s: the store's data was redacted while it was stored",
+                        spec.name, tenant.id)
+            return None
         if status == "ok":
             # What changed since the check's previous good result, for the
             # account's webhook addresses, if it has any. Never fails the run.
@@ -156,6 +168,21 @@ def reads_files(spec) -> bool:
     if isinstance(spec, AcrossRails):
         return any(reads_files(get_reconciliation(rail.reconciliation)) for rail in spec.rails)
     return FILES in (spec.left.connector, spec.right.connector)
+
+
+def reads_connector(spec, connector: str) -> bool:
+    """Whether a check, pair or fold, reads `connector` on any side."""
+    if isinstance(spec, AcrossRails):
+        return any(reads_connector(get_reconciliation(rail.reconciliation), connector) for rail in spec.rails)
+    return connector in (spec.left.connector, spec.right.connector)
+
+
+def checks_reading(connector: str) -> list[str]:
+    """Every check that reads `connector`, pairs and folds, by the name its
+    stored runs, decisions and events carry: what Okwan made from that
+    system's data, for when the system asks to have it removed."""
+    specs = [*all_reconciliations(), *all_across()]
+    return sorted({spec.name for spec in specs if reads_connector(spec, connector)})
 
 
 def file_check_names() -> list[str]:

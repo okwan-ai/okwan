@@ -104,6 +104,14 @@ class Store(Protocol):
         self, tenant_id: str, wanted: dict[str, tuple[str, ...]]
     ) -> dict[str, dict[str, str]]: ...
     async def connectors_configured(self, tenant_id: str) -> dict[str, list[str]]: ...
+    async def forget_credentials(
+        self, tenant_id: str, connector: str, fields: Collection[str] | None = None
+    ) -> int: ...
+    async def forget_checks(self, tenant_id: str, names: Collection[str]) -> int: ...
+    async def note_connected_store(self, tenant_id: str, connector: str, store: str, at: datetime) -> None: ...
+    async def store_connections(self, connector: str, store: str) -> list[tuple[str, datetime]]: ...
+    async def mark_store_redacted(self, tenant_id: str, connector: str, store: str, at: datetime) -> None: ...
+    async def redacted_since(self, tenant_id: str, connector: str, since: datetime) -> bool: ...
     async def record_request(self, tenant_id: str, surface: str) -> None: ...
     async def usage_since(self, root_id: str, since) -> int: ...
     async def surface_usage_since(self, root_id: str, since, surface: str) -> int: ...
@@ -346,6 +354,8 @@ class MemoryStore:
         self._tenants: dict[str, Tenant] = {}
         self._keys: dict[str, ApiKey] = {}
         self._creds: dict[tuple[str, str, str], SealedCredential] = {}
+        #: (tenant, connector, store) → [connected_at, redacted_at]
+        self._stores: dict[tuple[str, str, str], list] = {}
         self._usage: dict[tuple, int] = {}
         self._plans: dict[str, str] = {}
         # token_hash → (email, password_hash, expires_at)
@@ -456,6 +466,7 @@ class MemoryStore:
         self._tenants = {k: v for k, v in self._tenants.items() if k not in gone}
         self._keys = {k: v for k, v in self._keys.items() if v.tenant_id not in gone}
         self._creds = {k: v for k, v in self._creds.items() if k[0] not in gone}
+        self._stores = {k: v for k, v in self._stores.items() if k[0] not in gone}
         self._usage = {k: v for k, v in self._usage.items() if k[0] not in gone}
         self._plans = {k: v for k, v in self._plans.items() if k not in gone}
         self._signups = {k: v for k, v in self._signups.items() if v[0] not in emails}
@@ -1099,6 +1110,57 @@ class MemoryStore:
             if tid == tenant_id:
                 out.setdefault(connector, []).append(field_name)
         return out
+
+    async def forget_credentials(
+        self, tenant_id: str, connector: str, fields: Collection[str] | None = None
+    ) -> int:
+        """Delete a connection's stored fields (all of them, or `fields`):
+        gone, not emptied, so the connector no longer reads as connected."""
+        gone = [k for k in self._creds
+                if k[0] == tenant_id and k[1] == connector and (fields is None or k[2] in fields)]
+        for k in gone:
+            del self._creds[k]
+        return len(gone)
+
+    async def note_connected_store(self, tenant_id: str, connector: str, store: str, at: datetime) -> None:
+        """A store this tenant connected through Okwan's own app, and when."""
+        held = self._stores.get((tenant_id, connector, store))
+        self._stores[(tenant_id, connector, store)] = [at, held[1] if held else None]
+
+    async def store_connections(self, connector: str, store: str) -> list[tuple[str, datetime]]:
+        """Every tenant that connected this store through Okwan's app, with
+        when it last did, oldest first."""
+        found = [(k[0], v[0]) for k, v in self._stores.items() if k[1] == connector and k[2] == store]
+        return sorted(found, key=lambda x: x[1])
+
+    async def mark_store_redacted(self, tenant_id: str, connector: str, store: str, at: datetime) -> None:
+        held = self._stores.get((tenant_id, connector, store))
+        if held is not None:
+            held[1] = at
+
+    async def redacted_since(self, tenant_id: str, connector: str, since: datetime) -> bool:
+        """Whether a redaction reached this tenant's stores of `connector` at
+        or after `since`: a run that started then read what it erased."""
+        return any(v[1] is not None and v[1] >= since for k, v in self._stores.items()
+                   if k[0] == tenant_id and k[1] == connector)
+
+    async def forget_checks(self, tenant_id: str, names: Collection[str]) -> int:
+        """Delete everything these checks made for a tenant: its stored runs,
+        the decisions and suggestions on their items, whose notes and
+        evidence may quote them, and the events made from them. For data a
+        system asked to have removed (Shopify's redaction), as a deleted
+        file takes what was made from it."""
+        named = set(names)
+        runs = [k for k, r in self._runs.items() if r.tenant_id == tenant_id and r.name in named]
+        for run_id in runs:
+            del self._runs[run_id]
+        self._decisions = [d for d in self._decisions if not (d.tenant_id == tenant_id and d.name in named)]
+        self._suggestions = {k: x for k, x in self._suggestions.items()
+                             if not (x.tenant_id == tenant_id and x.name in named)}
+        self._events = {k: e for k, e in self._events.items()
+                        if not (e["merchant_id"] == tenant_id and e["check_name"] in named)}
+        self._prune_deliveries()
+        return len(runs)
 
     async def key_owner(self, key_id: str) -> str | None:
         record = self._keys.get(key_id)

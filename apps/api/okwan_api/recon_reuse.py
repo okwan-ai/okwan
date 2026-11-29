@@ -30,6 +30,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 REUSE_SECONDS = float(os.environ.get("OKWAN_RECON_REUSE_SECONDS", "300"))
@@ -55,6 +56,10 @@ class RunCache:
         self._clock = clock
         self.ttl = ttl
         self._entries: OrderedDict[tuple[str, str, str], Reused] = OrderedDict()
+        #: When each tenant's entries were last forgotten (a credential
+        #: changed, a store's data redacted), on the wall clock: a result
+        #: read from before then is not kept (`put`).
+        self._forgotten: dict[str, datetime] = {}
 
     @staticmethod
     def _key(tenant_id: str, spec) -> tuple[str, str, str]:
@@ -73,7 +78,13 @@ class RunCache:
         return entry
 
     def put(self, tenant_id: str, spec, result: Any, run_id: str | None,
-            files: frozenset[str] = frozenset()) -> None:
+            files: frozenset[str] = frozenset(), started: datetime | None = None) -> None:
+        """Keep a result, unless it started reading before the tenant's
+        entries were last forgotten: it holds what was since replaced or
+        erased."""
+        forgotten = self._forgotten.get(tenant_id)
+        if started is not None and forgotten is not None and started <= forgotten:
+            return
         key = self._key(tenant_id, spec)
         self._entries[key] = Reused(result=result, run_id=run_id, at=self._clock(), files=files)
         self._entries.move_to_end(key)
@@ -86,12 +97,16 @@ class RunCache:
     def forget(self, tenant_id: str) -> None:
         for key in [k for k in self._entries if k[0] == tenant_id]:
             del self._entries[key]
+        if len(self._forgotten) > 10 * MAX_ENTRIES:
+            self._forgotten.clear()
+        self._forgotten[tenant_id] = datetime.now(UTC)
 
     def now(self) -> float:
         return self._clock()
 
     def clear(self) -> None:
         self._entries.clear()
+        self._forgotten.clear()
 
 
 cache = RunCache()

@@ -175,6 +175,19 @@ def verify_callback(query: str) -> Callback:
     return Callback(shop=shop_host(params.get("shop", "")), code=code, state=state)
 
 
+def verify_webhook(body: bytes, signature: str) -> bool:
+    """A webhook Shopify sent for Okwan's app: `X-Shopify-Hmac-Sha256` is
+    the base64 HMAC-SHA256 of the raw body with the app's client secret.
+    False without the secret, or for anything else."""
+    import base64
+
+    if not configured() or not signature or len(signature) > 128:
+        return False
+    _, secret = app_credentials()
+    made = base64.b64encode(hmac.new(secret.encode(), body, hashlib.sha256).digest()).decode()
+    return hmac.compare_digest(made.encode(), signature.strip().encode())
+
+
 @dataclass(frozen=True, slots=True)
 class Tokens:
     access_token: str

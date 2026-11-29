@@ -268,6 +268,10 @@ PUBLIC = {
     # tenant only through metadata Okwan itself wrote at Checkout, and only a
     # root account's plan can change: tests/test_billing.py.
     ("POST", "/v1/billing/webhook"),
+    # Shopify's webhooks: no credential, Shopify's signature with Okwan's
+    # app secret instead. One acts only on the accounts connected to the
+    # store its signed body names: tests/test_shopify_webhooks.py.
+    ("POST", "/v1/connectors/shopify/webhooks"),
     # The sample check: the real fold over made-up rows held in the code. It
     # takes no credential, resolves no tenant and reads no vault or rail
     # (tests/test_sample_check.py).
