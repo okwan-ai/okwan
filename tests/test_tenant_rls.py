@@ -27,11 +27,12 @@ DSN = os.environ.get("OKWAN_VAULT_DATABASE_URL", "")
 needs_db = pytest.mark.skipif(not DSN, reason="no vault database configured")
 
 #: Tables with a tenant_id that are identity, not a tenant's data: they map
-#: a key hash, a session hash, an address or a Stripe customer to a tenant,
-#: which has to work before any tenant is known. The login role reads them;
-#: okwan_tenant cannot.
+#: a key hash, a session hash, an address, a Stripe customer or a Shopify
+#: store connected through Okwan's app to a tenant, which has to work before
+#: any tenant is known (a store's webhook names only the store). The login
+#: role reads them; okwan_tenant cannot.
 IDENTITY_TABLES = {"api_keys", "sessions", "accounts", "billing", "billing_checkouts",
-                   "billing_customers", "billing_payments", "billing_disputes"}
+                   "billing_customers", "billing_payments", "billing_disputes", "connected_stores"}
 NO_TENANT_COLUMN = {"tenants", "signups", "operator_factors", "operator_actions"}
 
 #: Store methods that read tenant data across every tenant, on purpose, as

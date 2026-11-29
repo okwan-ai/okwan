@@ -73,11 +73,23 @@ async def record_run(
             status, summary, rows = "failed", None, None
             secrets = secrets_of(resolver) if resolver is not None else []
             err = scrub(str(error), secrets)
+        shopify = status == "ok" and reads_connector(spec, "shopify")
+        if shopify and await get_store().redacted_since(tenant.id, "shopify", started):
+            logger.info("run of %s not kept for %s: the store's data was redacted while it read",
+                        spec.name, tenant.id)
+            return None
         rec = await get_store().add_run(
             tenant.id, kind=kind, name=spec.name, surface=surface, status=status,
             started_at=started, finished_at=run_clock(), summary=summary, rows=rows,
             error=err, reads_files=reads_files(spec), files=files_read(spec, result),
         )
+        if shopify and await get_store().redacted_since(tenant.id, "shopify", started):
+            # The redaction came between the look above and the store: it
+            # marks before it deletes, so what it missed is deleted now.
+            await get_store().forget_checks(tenant.id, checks_reading("shopify"))
+            logger.info("run of %s not kept for %s: the store's data was redacted while it was stored",
+                        spec.name, tenant.id)
+            return None
         if status == "ok":
             # What changed since the check's previous good result, for the
             # account's webhook addresses, if it has any. Never fails the run.

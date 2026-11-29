@@ -70,6 +70,7 @@ async def world(request, monkeypatch):
     monkeypatch.setenv("OKWAN_SHOPIFY_CLIENT_SECRET", SECRET)
     monkeypatch.delenv("OKWAN_SUPPORT_ESCALATION_TO", raising=False)
     monkeypatch.setattr(shopify_webhooks, "_handled", {})
+    monkeypatch.setattr(shopify_webhooks, "_mailed", {})
     if request.param == "memory":
         store = MemoryStore(EnvMasterKey(new_key()))
     else:
@@ -81,10 +82,15 @@ async def world(request, monkeypatch):
     w.cafe = await store.create_tenant("Corner Café", parent_id=w.acme.id)
     w.twin = await store.create_tenant("Corner Café, second account")
     w.books = await store.create_tenant("Harbour Books", parent_id=w.acme.id)
+    from okwan_shopify.connector import shop_host
+
     for tenant, shop in ((w.cafe, CAFE), (w.twin, "Corner-Cafe.myshopify.com"), (w.books, OTHER)):
+        # What Connect Shopify's callback writes: the pair, and the record
+        # that this account connected the store through Okwan's app.
         for name, value in {"shop_domain": shop, "access_token": f"at-{tenant.id}", "refresh_token": f"rt-{tenant.id}",
                             "expires_at": "9999999999"}.items():
             await store.put_credential(tenant.id, "shopify", name, value)
+        await store.note_connected_store(tenant.id, "shopify", shop_host(shop), NOW - timedelta(days=30))
         await store.put_credential(tenant.id, "stripe", "secret_key", f"sk_test_{tenant.id}")
         await _results(store, tenant.id)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://okwan.test") as c:
@@ -219,11 +225,11 @@ async def test_a_data_request_raises_a_ticket_without_the_customer_s_details(wor
     r = await _send(w, "customers/data_request", _body("customers/data_request"))
     assert r.status_code == 200, r.text
     tickets = [t for t in await w.store.list_tickets() if t.tenant_id in (w.cafe.id, w.twin.id)]
-    assert {t.tenant_id for t in tickets} == {w.cafe.id, w.twin.id}
-    for t in tickets:
-        text = json.dumps({"summary": t.summary, "brief": t.brief})
-        assert CAFE in text and "9999" in text and "299938" in text
-        assert "ada@customer.example" not in text and "555-625-1199" not in text and "191167" not in text
+    assert len(tickets) == 1, "one request, one ticket, naming every account it concerns"
+    text = json.dumps({"summary": tickets[0].summary, "brief": tickets[0].brief}, ensure_ascii=False)
+    assert CAFE in text and "9999" in text and "299938" in text
+    assert w.cafe.name in text and w.twin.name in text
+    assert "ada@customer.example" not in text and "555-625-1199" not in text and "191167" not in text
     assert await _held(w, w.cafe.id) == ALL, "a data request deletes nothing"
     # Shopify sending the same delivery again raises no second ticket.
     await _send(w, "customers/data_request", _body("customers/data_request"))

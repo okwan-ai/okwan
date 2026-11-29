@@ -363,6 +363,19 @@ async def test_connect_shopify_stores_the_store_s_tokens_tests_them_and_shows_ne
     assert again.status_code == 400, "a state works once"
 
 
+async def test_connecting_a_store_records_it_for_shopify_s_webhooks(api):
+    """The callback notes which store the account connected through Okwan's
+    app (okwan_api.shopify_webhooks finds a store's accounts there), and a
+    typed name does not."""
+    w = api
+    assert (await _finish(w, _redirect((await _start(w)).json()["state"]))).status_code == 200
+    assert [t for t, _ in await w.store.store_connections("shopify", SHOP)] == [w.cafe.id]
+    r = await w.client.put(f"/v1/tenants/{w.cafe.id}/credentials", headers=w.me,
+                           json={"connector": "shopify", "field": "shop_domain", "value": "typed-only.myshopify.com"})
+    assert r.status_code == 204
+    assert await w.store.store_connections("shopify", "typed-only.myshopify.com") == []
+
+
 async def test_a_store_other_than_the_one_started_connects_nothing(api):
     """The caller starts for the merchant's store, then brings back Shopify's
     genuine, signed answer for a store of their own."""

@@ -692,25 +692,31 @@ can still be pasted under *Have an access token from an older custom app?*
   compliance topics (`customers/data_request`, `customers/redact`,
   `shop/redact`) and subscribe `app/uninstalled` to it, in the app's webhook
   API version. Each is signed with the app's secret; one that is not is
-  refused with 401, which Shopify's review checks. What each does, for every
-  account connected to that store:
-  - `app/uninstalled`: the store's tokens are deleted; the connection reads
-    as not connected. The store's name stays until its redaction.
+  refused with 401, which Shopify's review checks. A store's webhooks reach
+  the accounts that connected it with Connect Shopify (recorded then, and
+  kept if the account later connects another store); a pasted custom-app
+  token is not Okwan's app and is never touched. What each does:
+  - `app/uninstalled`: the store's tokens are deleted where the account
+    still holds Okwan's own pair for it, and not if it connected again after
+    the uninstall; the connection reads as not connected. The store's name
+    stays until its redaction.
   - `shop/redact` (48 hours later): the connection and everything Okwan made
     from the store's data are deleted (results of the checks that read
     Shopify, the decisions and suggestions on them, their events).
   - `customers/redact`: the same results are deleted; the connection stays,
     and the next check reads the store again (G34 says why it is all of
     them).
-  - `customers/data_request`: a sev3 ticket in the support inbox, mailed as
-    any escalation, with the store, the request id and the orders. Answer
-    the account within 30 days: Okwan holds no customer details, only those
-    orders' numbers, dates and amounts in check results. The ticket has a
-    draft reply.
-  A failure answers 500 and Shopify sends it again; the log names the topic
-  and store, never the body. `… cannot be opened with this server's key`:
-  one connection sealed under another key was passed over; check by hand
-  whether it is that store's and delete its results if so.
+  - `customers/data_request`: one sev3 ticket for the request in the support
+    inbox, mailed as any escalation (at most five a day for one store; the
+    rest are tickets only), with the store, the request id, the orders and
+    the accounts it concerns. Answer the account within 30 days: Okwan holds
+    no customer details, only those orders' numbers, dates and amounts in
+    check results. The ticket has a draft reply.
+  A check reading the store when a redaction arrives is not kept when it
+  finishes ("not kept … redacted" in the log). A failure answers 500 and
+  Shopify sends it again; the log names the topic and store, never the
+  body. `… cannot be opened with this server's key`: that account's
+  connection was passed over for the uninstall; check it by hand.
 - **The local MCP server** (`okwan-mcp`, environment credentials) uses the
   access token in its environment as it is and never renews it: it has
   nowhere to keep a renewed pair. Give it a pasted custom-app token, or use

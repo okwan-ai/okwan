@@ -141,6 +141,13 @@ async def save_tokens(tenant_id: str, tokens: Any, shop_domain: str | None = Non
     async with writing(tenant_id, "shopify"):
         for name, value in fields.items():
             await store.put_credential(tenant_id, "shopify", name, value)
+        if shop_domain is not None:
+            # Which store this account connected through Okwan's own app,
+            # and when: what Shopify's webhooks about that store reach,
+            # kept after the account moves on (okwan_api.shopify_webhooks).
+            from datetime import UTC, datetime
+
+            await store.note_connected_store(tenant_id, "shopify", shop_host(shop_domain), datetime.now(UTC))
 
 
 async def save_renewed(tenant_id: str, tokens: Any, spent: str, shop_domain: str) -> bool:

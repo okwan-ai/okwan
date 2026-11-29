@@ -872,6 +872,25 @@ CREATE INDEX IF NOT EXISTS webhook_events_feed ON webhook_events (tenant_id, cre
 CREATE INDEX IF NOT EXISTS webhook_events_merchant ON webhook_events (merchant_id);
 CREATE INDEX IF NOT EXISTS webhook_events_age ON webhook_events (created_at);
 
+-- The stores an account connected through Okwan's own Shopify app (Connect
+-- Shopify), by Shopify's myshopify.com name, with when. Kept after the
+-- account moves to another store or the store removes the app, since
+-- results read from it remain until its redaction: Shopify's webhooks find
+-- the accounts a store's request concerns here, never by opening every
+-- connection. `redacted_at`: the last time a redaction for the store
+-- reached this account; a run that started reading before it is not kept.
+-- Not a secret and not a credential: an identity table, read across
+-- accounts by the webhook and never by the tenant role.
+CREATE TABLE IF NOT EXISTS connected_stores (
+    tenant_id     text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    connector     text NOT NULL,
+    store         text NOT NULL,
+    connected_at  timestamptz NOT NULL,
+    redacted_at   timestamptz,
+    PRIMARY KEY (tenant_id, connector, store)
+);
+CREATE INDEX IF NOT EXISTS connected_stores_store ON connected_stores (connector, store);
+
 -- One event's delivery to one address: pending until a 2xx answers it, or
 -- failed once it has been tried over three days or its address is turned
 -- off. `claimed_until`: a round is sending it; another round takes it only
@@ -949,7 +968,7 @@ BEGIN
     FOREACH t IN ARRAY ARRAY['tenants', 'api_keys', 'sessions', 'accounts', 'signups',
                              'operator_factors', 'operator_actions', 'billing',
                              'billing_checkouts', 'billing_customers', 'billing_payments',
-                             'billing_disputes'] LOOP
+                             'billing_disputes', 'connected_stores'] LOOP
         IF has_table_privilege('okwan_tenant', t,
                                'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
             EXECUTE format('REVOKE ALL ON %I FROM okwan_tenant', t);

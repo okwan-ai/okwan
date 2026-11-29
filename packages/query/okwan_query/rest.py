@@ -44,7 +44,7 @@ def sql_run_recorder(tenant, resolver):
         # Kept with the names of the imported files it read: a reuse asks
         # the store whether each is still there (sql_run_reuse).
         if result is not None:
-            cache.put(tenant.id, spec, result, run_id, files_read(spec, result))
+            cache.put(tenant.id, spec, result, run_id, files_read(spec, result), started)
         return run_id
 
     return on_run
