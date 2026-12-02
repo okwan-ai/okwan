@@ -1,8 +1,11 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { tenantTree } from "@/lib/api";
 import { connectCopy } from "@/lib/connect-copy";
-import { railLabel } from "@/lib/finding";
+import { FOLD_READS, railLabel } from "@/lib/finding";
 import { requireTenant } from "@/lib/guard";
+import { configured, connectors, railState } from "@/lib/merchants";
+import { connectedFor, merchantNext, type NextStep, workspaceNext } from "@/lib/next-step";
 import { DONE_COOKIE, readDone } from "@/lib/oauth-connect";
 import { ButtonLink } from "../../../_components/ui/button";
 import { Card, CardBody, CardHeader } from "../../../_components/ui/card";
@@ -38,6 +41,7 @@ export default async function ConnectDone({ params }: { params: Promise<{ name: 
   const q = done;
   const back = done.back;
   const connected = q.result === "connected";
+  const next = connected ? await nextAfter(connector, back) : null;
   const title = connected ? `${label} is connected` : q.result === "declined" ? `${label} wasn't connected` : `${label} couldn't be connected`;
 
   return (
@@ -55,11 +59,43 @@ export default async function ConnectDone({ params }: { params: Promise<{ name: 
                 ? `Access wasn't approved in ${label}, so nothing was connected.`
                 : q.reason || "Something went wrong. Connect again from the same browser."}
           </p>
-          <div className="mt-4">
-            <ButtonLink href={back} variant="primary">Back</ButtonLink>
-          </div>
+          {!next && (
+            <div className="mt-4">
+              <ButtonLink href={back} variant="primary">Back</ButtonLink>
+            </div>
+          )}
         </CardBody>
       </Card>
+      {next && (
+        <Card className="mt-6">
+          <CardHeader title="What's next" />
+          <CardBody>
+            <p className="text-sm">{next.say}</p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <ButtonLink href={next.href} variant="primary">{next.label}</ButtonLink>
+              <ButtonLink href={back} variant="secondary">Back</ButtonLink>
+            </div>
+          </CardBody>
+        </Card>
+      )}
     </>
   );
+}
+
+/**
+ * What to do after connecting a system the check reads, for whoever the
+ * connection was made for (named by where Back goes). A merchant outside
+ * the signed-in account's own, or one whose connections can't be read,
+ * gets no next step: the page then says only what it said before.
+ */
+async function nextAfter(connector: string, back: string): Promise<NextStep | null> {
+  if (!(FOLD_READS as readonly string[]).includes(connector)) return null;
+  const whose = connectedFor(back);
+  const tree = whose ? await tenantTree() : null;
+  if (!whose || !tree) return null;
+  if (whose === "self") return workspaceNext(tree.children.map((c) => ({ id: c.id, name: c.name })));
+  if (!tree.children.some((c) => c.id === whose.merchant)) return null;
+  const [catalog, stored] = await Promise.all([connectors(), configured(whose.merchant)]);
+  if (!catalog.ok || !stored.ok) return null;
+  return merchantNext(whose.merchant, railState(catalog.data, stored.data.configured).ready, connector);
 }

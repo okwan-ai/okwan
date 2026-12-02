@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { andList, groups, isComplete, missingForCheck, needsCredentials } from "@/lib/connector-meta";
@@ -125,13 +126,22 @@ export function ConnectionsGrid({ connectors: all, tenantId, tenantKey, fold = f
   const corner = test?.status === "failed" ? "alert" : test?.status === "rows" || test?.status === "empty" ? "ok" : undefined;
 
   // After a success the sheet's one primary action moves on: the next system the check
-  // still needs (fold grids only), else Done.
+  // still needs (fold grids only); once a merchant's check has everything it
+  // reads, the check itself; else Done.
   const upNext = current && fold ? missingForCheck(connectors, [...landed, current.name])[0] : undefined;
+  const checkReady = Boolean(current && fold && tenantId && !upNext);
   const next = sheet && isSuccess(sheet) ? (
     upNext ? (
       <button type="button" onClick={() => open(upNext.name, true)} className={buttonClass("primary", "w-full")}>
         Connect {railLabel(upNext.name)}
       </button>
+    ) : checkReady && tenantId ? (
+      <div className="space-y-2">
+        <p className="text-sm">Everything the check reads is connected.</p>
+        <Link href={`/merchants/${encodeURIComponent(tenantId)}?tab=findings`} onClick={close} className={buttonClass("primary", "w-full")}>
+          Run the check
+        </Link>
+      </div>
     ) : (
       <button type="button" onClick={close} className={buttonClass("primary", "w-full")}>Done</button>
     )
