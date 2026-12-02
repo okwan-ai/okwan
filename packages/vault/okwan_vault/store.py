@@ -1866,8 +1866,14 @@ class MemoryStore:
         self._prune_deliveries()
         return len(old)
 
-async def resolver_for(store: Store, tenant_id: str, connectors=None):
+async def resolver_for(store: Store, tenant_id: str, connectors=None, *, sample: bool = False):
     """Load a tenant's credentials, then return a synchronous resolver.
+
+    `sample` (a sandbox: the caller passes `tenant.sandbox`): no credential
+    is loaded, since a sandbox holds none, and the resolver is marked so
+    that Shopify, PayPal and Stripe read a sample store's week instead of
+    the rails (okwan_recon.sample, read in fetch_side). A caller that does
+    not pass it fails as a sandbox always did: no credential.
 
     The SDK calls a CredentialResolver synchronously deep inside
     fetch_rows, and reachability checks cannot await at all. So the
@@ -1883,7 +1889,7 @@ async def resolver_for(store: Store, tenant_id: str, connectors=None):
     # Every field a connection may hold, the optional ones a Connect flow
     # writes among them (a refresh token), so a run can renew what it holds.
     wanted = {c.name: c.auth.stored_fields for c in connectors or all_connectors()}
-    loaded: dict[tuple[str, str], str] = {
+    loaded: dict[tuple[str, str], str] = {} if sample else {
         (connector, field): value
         for connector, creds in (await store.credentials_many(tenant_id, wanted)).items()
         for field, value in creds.items()
@@ -1895,6 +1901,7 @@ async def resolver_for(store: Store, tenant_id: str, connectors=None):
     # Who the resolver answers for, so a connector over Okwan's own store
     # (`files`) reads this tenant's data and no other (Connector.context).
     resolve.tenant_id = tenant_id  # type: ignore[attr-defined]
+    resolve.sample = sample  # type: ignore[attr-defined]
     return resolve
 
 

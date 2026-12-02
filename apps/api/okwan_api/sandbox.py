@@ -16,10 +16,16 @@ checks, open items, decisions and webhooks included.
   call. The week is moved forward by whole weeks to end within the last
   seven days, so it stays inside the check's 120 days and keeps its
   weekdays.
-- **No rails.** A sandbox holds no rail credential: saving one, or
-  connecting Gusto, is refused, and the store reads every credential of a
-  sandbox as empty whatever is stored. Connecting rails' own test modes
-  is the next step.
+- **No rails; a sample store instead.** A sandbox holds no rail
+  credential: saving one, or connecting Gusto or Shopify, is refused, and
+  the store reads every credential of a sandbox as empty whatever is
+  stored. Its Shopify, PayPal and Stripe are a sample store's week
+  (okwan_recon.sample), read in place of the rails and never by calling
+  them, for every tenant in it: its resolver is marked `sample`
+  (okwan_vault.resolver_for), so the across-rails check, its pairs, the
+  SQL tables, REST and the hosted MCP all answer from it. A customer tries
+  every check, open item, key and agent there without a key. Connecting
+  rails' own test modes is a later step.
 - **Its own allowance.** Requests in the sandbox count against the
   sandbox, which is on the free plan, never against the live account's.
 - **Its own limits.** At most SANDBOX_TENANTS_MAX tenants in it; merchants

@@ -72,7 +72,18 @@ async def fetch_side(
     overrides: dict[str, Any] | None = None,
 ) -> tuple[list[Row], Coverage]:
     """Rows plus what was read to get them: the span the connector
-    walked, and whether the cap cut the walk short."""
+    walked, and whether the cap cut the walk short.
+
+    A sandbox's resolver (`sample`, okwan_vault.resolver_for) reads
+    Shopify, PayPal and Stripe as a sample store's week and never calls
+    them: a customer tries every check, table and tool on it without a
+    key. Every other connector reads as it always does, a sandbox's
+    uploaded files included, and finds no credential."""
+    if getattr(resolver, "sample", False):
+        from . import sample
+
+        if ref.connector in sample.CONNECTORS:
+            return sample.side(ref, max_records, overrides)
     connector = get_connector(ref.connector)
     op = connector.resources[ref.resource].operations[ref.operation]
     fields = op.input_model.model_fields

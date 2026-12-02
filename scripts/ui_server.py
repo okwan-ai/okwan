@@ -124,8 +124,15 @@ DUMMY = {"stripe": {"secret_key": "sk_test_dummy"},
          "shopify": {"access_token": "shpat_dummy", "shop_domain": "kofi.myshopify.com"}}
 
 
+#: The read every run makes in production, kept before seed() replaces it.
+REAL_SIDE = across.fetch_side
+
+
 async def fixture_side(ref, resolver, cap, overrides):
-    """The rails, replaced by fixture rows: the only thing not real here."""
+    """The rails, replaced by fixture rows: the only thing not real here. A
+    sandbox reads its sample store as it does in production."""
+    if getattr(resolver, "sample", False):
+        return await REAL_SIDE(ref, resolver, cap, overrides)
     rows = ROWS[ref.connector]
     return rows, Coverage(source=ref.qualified, records=len(rows), cap=cap, truncated=False)
 

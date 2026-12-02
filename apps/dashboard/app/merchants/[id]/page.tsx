@@ -32,7 +32,7 @@ export default async function MerchantPage({
 
   // The same cached reads as the layout, so both agree on the default.
   const [catalog, stored, latest, testing] = await Promise.all([connectors(), configured(id), latestRuns(id), testMode()]);
-  const ready = catalog.ok && stored.ok ? missingFor(railState(catalog.data, stored.data.configured)).length === 0 : true;
+  const ready = testing || (catalog.ok && stored.ok ? missingFor(railState(catalog.data, stored.data.configured)).length === 0 : true);
   const active = tabOf(tab, defaultTab(ready, Boolean(latest?.[id]), testing), Boolean(order || runParam));
 
   if (active === "files") {
@@ -51,7 +51,7 @@ export default async function MerchantPage({
   }
 
   if (active === "connections") {
-    if (testing) return <SandboxRails files={`/merchants/${encodeURIComponent(id)}?tab=files`} />;
+    if (testing) return <SandboxRails findings={`/merchants/${encodeURIComponent(id)}?tab=findings`} files={`/merchants/${encodeURIComponent(id)}?tab=files`} />;
     if (!catalog.ok || !stored.ok) return null;
     // The sheet's subtitle says how credentials are kept; no intro here.
     return (

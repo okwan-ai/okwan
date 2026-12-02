@@ -233,7 +233,12 @@ async def test_s3_the_console_counts_and_lists_customers_and_sandboxes_apart(wor
     made, issued = await _sandbox_and_key(w)
     test = issued["secret"]
     assert (await w.client.post("/v1/tenants", headers=_auth(test), json={"name": "Sandbox Café"})).status_code == 201
+    # The check runs on the sample week (a sandbox reads Shopify, PayPal and
+    # Stripe as it); one with no sample, Square's, fails: no credential.
+    # Neither is a customer's run.
     r = await w.client.post(f"/v1/tenants/{made['id']}/reconciliations/across/rails", headers=_auth(test))
+    assert r.status_code == 200
+    r = await w.client.post(f"/v1/tenants/{made['id']}/reconciliations/square_payments_payouts", headers=_auth(test))
     assert r.status_code == 401
     after = (await w.client.get("/v1/ops/health", headers=_auth(op))).json()
     assert (after["accounts"], after["merchants"]) == (before["accounts"], before["merchants"])
