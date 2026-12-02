@@ -52,6 +52,12 @@ from okwan_vault.accounts import SESSION_PREFIX, new_token
 EMAIL = os.environ.get("UI_CHECK_EMAIL", "layout@okwan.test")
 PASSWORD = os.environ["UI_CHECK_PASSWORD"]
 PORT = int(os.environ.get("UI_CHECK_API_PORT", "8000"))
+#: A second account, made only when both are set: "Other ISV", signing in as
+#: UI_CHECK_OTHER_EMAIL, with one merchant of its own, "Other's Shop", for
+#: checks that need another account beside the first
+#: (apps/dashboard/scripts/connect-next-step-attacks.mjs).
+OTHER_EMAIL = os.environ.get("UI_CHECK_OTHER_EMAIL", "")
+OTHER_PASSWORD = os.environ.get("UI_CHECK_OTHER_PASSWORD", "")
 
 AT = "2026-10-05T15:00:00Z"
 EPOCH = int(datetime(2026, 10, 5, 15, 1, tzinfo=UTC).timestamp())
@@ -158,6 +164,10 @@ async def seed() -> None:
     await store.delete_session(token_hash)
     await seed_access(store, kofi.id)
     await seed_webhooks(store, isv.id)
+    if OTHER_EMAIL and OTHER_PASSWORD:
+        other = await store.create_tenant("Other ISV")
+        await cli.add_account(store, other.id, OTHER_EMAIL, OTHER_PASSWORD)
+        await store.create_tenant("Other's Shop", parent_id=other.id)
 
 
 async def seed_webhooks(store, account_id: str) -> None:

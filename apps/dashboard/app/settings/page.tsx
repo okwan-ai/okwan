@@ -98,6 +98,12 @@ export default async function SettingsPage({ searchParams }: {
                   title="Your workspace's own connections"
                   description="For accounts your own business collects on. A merchant's connections live on its page."
                 >
+                  <p className="mb-4 max-w-2xl text-sm text-ink-soft">
+                    The checks on Overview and Findings run for each merchant, on that merchant&apos;s own
+                    connections. To check a store&apos;s orders, open it under{" "}
+                    <Link href="/merchants" className="font-medium text-ink underline underline-offset-4">Merchants</Link>{" "}
+                    and connect it there.
+                  </p>
                   <OwnConnections selfId={tree.self.id} />
                 </Section>
               </>

@@ -17,7 +17,11 @@ export const CONNECT_COOKIE = "okwan_connect";
 export const DONE_COOKIE = "okwan_connect_done";
 export const DONE_MAX_AGE = 300;
 
-export type Done = { result: "connected" | "declined" | "error"; reason: string; test: string; rows: string; detail: string; back: string };
+/** What a return found. `c` is the system it was for and `t` the tenant the
+ *  connection was made for (empty when the return was refused before it was
+ *  known): the result page says it only on that system's page, and says a
+ *  connection was made only to the account it was made for. */
+export type Done = { result: "connected" | "declined" | "error"; reason: string; test: string; rows: string; detail: string; back: string; c: string; t: string };
 
 export function readDone(raw: string | undefined): Done | null {
   if (!raw) return null;
@@ -25,7 +29,7 @@ export function readDone(raw: string | undefined): Done | null {
     const d = JSON.parse(raw) as Partial<Record<keyof Done, unknown>>;
     if (d.result !== "connected" && d.result !== "declined" && d.result !== "error") return null;
     const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 500) : "");
-    return { result: d.result, reason: text(d.reason), test: text(d.test), rows: text(d.rows), detail: text(d.detail), back: safeBack(text(d.back)) };
+    return { result: d.result, reason: text(d.reason), test: text(d.test), rows: text(d.rows), detail: text(d.detail), back: safeBack(text(d.back)), c: text(d.c), t: text(d.t) };
   } catch {
     return null;
   }

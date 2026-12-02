@@ -153,14 +153,16 @@ jobs:
       # shopify-connect-attacks.mjs, from the attacker's passes on them): no
       # link from another site starts or cancels a connection, the result
       # page says only what the dashboard found, and Test mode offers nothing
-      # to connect. Gusto's and Shopify's app
-      # settings are stand-ins: the script sends nothing to either.
+      # to connect, and the result page names the next step (connect-next-step.mjs).
+      # Gusto's and Shopify's app settings are stand-ins: the scripts send
+      # nothing to either.
       - if: matrix.app == 'dashboard'
         name: Connect buttons
         run: |
           pw=$(openssl rand -hex 16)
           echo "::add-mask::$pw"
           UI_CHECK_EMAIL=connect@okwan.test UI_CHECK_PASSWORD=$pw UI_CHECK_API_PORT=8002 \
+            UI_CHECK_OTHER_EMAIL=other@okwan.test UI_CHECK_OTHER_PASSWORD=$pw-other \
             OKWAN_GUSTO_CLIENT_ID=stand-in OKWAN_GUSTO_CLIENT_SECRET=stand-in \
             OKWAN_SHOPIFY_CLIENT_ID=stand-in OKWAN_SHOPIFY_CLIENT_SECRET=stand-in OKWAN_DASHBOARD_URL=http://127.0.0.1:3002 \
             nohup python ../../scripts/ui_server.py > ui_server_connect.log 2>&1 &
@@ -173,6 +175,12 @@ jobs:
             node scripts/connect-navigation-attacks.mjs
           BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
             node scripts/shopify-connect-attacks.mjs
+          BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
+            node scripts/connect-next-step.mjs
+          # Last: it adds merchants and a sandbox. The second account it signs
+          # in as is the seed's (UI_CHECK_OTHER_EMAIL above).
+          BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
+            OTHER_EMAIL=other@okwan.test OTHER_PASSWORD=$pw-other node scripts/connect-next-step-attacks.mjs
       - if: failure() && matrix.app == 'dashboard'
         uses: actions/upload-artifact@v4
         with:
