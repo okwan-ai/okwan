@@ -135,8 +135,25 @@ async def _enter_scope(con, tenant_ids: Iterable[str]) -> None:
     )
 
 
-async def _returned(con: asyncpg.Connection) -> None:
-    """What a connection needs on its way back to the pool: nothing more.
+class _Connection(asyncpg.Connection):
+    """A pooled connection that notes when asyncpg itself changed a session
+    setting. The first time a connection meets a type it has no codec for,
+    asyncpg looks the type up with `jit` turned off for the session and then
+    set back (`Connection._introspect_types`), inside whatever transaction
+    is open, a tenant's own. The value is the old one, but the setting is
+    the session's from then on, so `_returned` resets that connection
+    (attacker's pass, 2026-12-02; tests/test_pool_reset_attacks.py)."""
+
+    _session_changed = False
+
+    async def _introspect_types(self, *args, **kwargs):
+        self._session_changed = True
+        return await super()._introspect_types(*args, **kwargs)
+
+
+async def _returned(con: _Connection) -> None:
+    """What a connection needs on its way back to the pool: almost always
+    nothing.
 
     Before calling this, asyncpg's pool rolls back a transaction left open,
     ending any scope and role it held. Its default reset would then send one
@@ -145,9 +162,14 @@ async def _returned(con: asyncpg.Connection) -> None:
     at the API's distance from the database is a fifth to a third of a
     page's wait. This store leaves nothing for it to undo. The scope and
     role are transaction-local (`_enter_scope`), every advisory lock is a
-    transaction lock, and nothing sets a session setting, listens or holds a
-    cursor. tests/test_tenant_rls.py keeps it so.
+    transaction lock, and nothing it sends sets a session setting, listens
+    or holds a cursor. asyncpg's own type lookup does set one, rarely, and
+    only then is the connection reset. tests/test_tenant_rls.py and
+    tests/test_pool_reset_attacks.py keep it so.
     """
+    if con._session_changed:
+        con._session_changed = False
+        await con.execute("RESET ALL")
 
 
 class _Lost(Exception):
@@ -205,7 +227,8 @@ class PostgresStore:
         self.file_checks: Callable[[], Collection[str]] = tuple
 
     async def connect(self, migrate: bool = True) -> PostgresStore:
-        self._pool = await asyncpg.create_pool(self._dsn, min_size=1, max_size=5, reset=_returned)
+        self._pool = await asyncpg.create_pool(
+            self._dsn, min_size=1, max_size=5, reset=_returned, connection_class=_Connection)
         if migrate:
             await self._migrate()
         await self._check_isolation()

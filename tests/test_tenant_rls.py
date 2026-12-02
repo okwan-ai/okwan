@@ -388,20 +388,25 @@ async def test_a_scope_never_outlives_its_transaction(store, two, ending):
 
 _LASTING = {
     "a session advisory lock": r"pg_(?:try_)?advisory_lock(?:_shared)?\s*\(",
-    "a session setting": r"set_config\([^)]*,\s*false\s*\)",
-    "a SET or RESET statement": r"\.(?:execute|fetch\w*)\(\s*f?[\"']\s*(?:SET|RESET)\b",
-    "a LISTEN": r"\bLISTEN\b",
+    "a session setting": r"set_config\([^)]*,\s*(?:false|is_local\s*=>\s*false)\s*\)",
+    "a SET statement": r"(?:\.(?:execute|fetch\w*)\(\s*f?[\"']|;)\s*SET\b",
+    "a LISTEN": r"\bLISTEN\b|\badd_listener\(",
     "a cursor": r"\.cursor\(|\bWITH\s+HOLD\b",
+    "a temporary table": r"\bCREATE\s+(?:TEMP|TEMPORARY)\b",
 }
 
 
 def test_the_store_sets_nothing_that_outlives_a_transaction():
     source = Path(pg.__file__).read_text()
-    found = {what: re.findall(rx, source) for what, rx in _LASTING.items()}
-    assert not any(found.values()), f"session state a returned connection would keep: {found}"
     schema = Path(pg.__file__).with_name("schema.sql").read_text()
+    for name, text in (("the store", source), ("the migration", schema)):
+        found = {what: re.findall(rx, text) for what, rx in _LASTING.items()}
+        assert not any(found.values()), f"session state {name} would leave on a returned connection: {found}"
+        # Every set_config is transaction-local, written out, never a parameter.
+        calls = re.findall(r"set_config\([^)]*\)", text)
+        assert all(re.search(r",\s*true\s*\)$", c) for c in calls), f"{name}: a set_config not plainly local: {calls}"
     assert not re.findall(r"(?im)^\s*(?:SET|RESET)\s", schema), "the migration sets a session setting"
-    assert "reset=_returned" in source
+    assert "reset=_returned" in source and "connection_class=_Connection" in source
 
 
 def test_the_guard_finds_what_it_looks_for():
@@ -411,10 +416,14 @@ def test_the_guard_finds_what_it_looks_for():
         "await con.execute(\"SELECT pg_try_advisory_lock(1)\")",
         "await con.execute(\"SELECT set_config('role', $1, false)\", r)",
         "await con.execute(\"SET statement_timeout = 5000\")",
-        "await con.execute('RESET role')",
+        "await con.execute('SET ROLE okwan_tenant')",
         "await con.execute(\"LISTEN changes\")",
         "async for row in con.cursor(\"SELECT 1\"):",
         "DECLARE c CURSOR WITH HOLD FOR SELECT 1",
+        "await con.add_listener('changes', on_change)",
+        "\"SELECT set_config('jit', 'off', is_local => false)\"",
+        "await con.execute(\"SELECT 1; SET work_mem = '64MB'\")",
+        "await con.execute(\"CREATE TEMP TABLE scratch (id int)\")",
     ]
     for line in lasting:
         assert any(re.search(rx, line) for rx in _LASTING.values()), line
@@ -423,6 +432,7 @@ def test_the_guard_finds_what_it_looks_for():
         "\"SELECT set_config('okwan.tenant_ids', $1, true), set_config('role', $2, true)\"",
         "\"UPDATE sessions SET last_seen_at = now() WHERE token_hash = $1\"",
         "\"SET kind = EXCLUDED.kind, mapping = EXCLUDED.mapping, updated_at = now() \"",
+        "await con.execute(\"RESET ALL\")",
     ]
     for line in harmless:
         assert not any(re.search(rx, line) for rx in _LASTING.values()), line
