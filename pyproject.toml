@@ -10,7 +10,7 @@ dependencies = [
     "tenacity>=9.0",
     "mcp>=2.0",
     "uvicorn>=0.30",
-    "asyncpg>=0.29",
+    "asyncpg>=0.30",  # the pool's `reset` hook (okwan_vault/postgres.py)
     "duckdb>=1.1",
     "cryptography>=43.0",
     # The support assistant (okwan_api/support.py).

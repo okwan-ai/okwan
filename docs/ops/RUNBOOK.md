@@ -1157,6 +1157,62 @@ Open, and not this runbook's to make:
   which needs a mailbox: Resend only sends).
 - The response targets above, before any contract states them.
 
+### Moving the database beside the API (once)
+
+Why: the API and the dashboard run in Oregon and the database in Ohio, so
+every database round trip crosses the country, and a dashboard click
+waits for 20 to 50 of them (§9 2026-12-02). Rehearsed locally with a role
+without superuser rights, as Neon's is. About 20 minutes, with the API
+off for about 5 of them. Every command runs in the Okwan Codespace;
+nothing below is pasted into a chat.
+
+1. Neon console → *New project*. Region **AWS US West 2 (Oregon)**, the
+   same Postgres version as the current project (its *Settings*). Copy the
+   new project's connection string, of the same kind as the current one
+   (pooled or direct), and save it as the Codespaces secret
+   `OKWAN_VAULT_DATABASE_URL_NEW`. Reopen the Codespace so it is set.
+2. Check that `pg_dump --version` is at least the database's Postgres
+   version. If not: `sudo apt-get install -y postgresql-client-17` (or
+   the version's number).
+3. Make the schema in the new database with the API's own migration (the
+   tables, the `okwan_tenant` role and its row-level security). It lists
+   no account, because the database is empty:
+
+   ```bash
+   OKWAN_VAULT_DATABASE_URL="$OKWAN_VAULT_DATABASE_URL_NEW" python -m okwan_vault tenant list
+   ```
+4. Render → `okwan` → *Suspend Service*. From here until step 7, the API
+   answers nothing, so nothing is written while the data is copied.
+5. Copy the data, then check it arrived:
+
+   ```bash
+   pg_dump --data-only --format=custom --no-owner --no-privileges "$OKWAN_VAULT_DATABASE_URL" -f okwan.dump
+   pg_restore --data-only --no-owner --no-privileges --single-transaction --exit-on-error -d "$OKWAN_VAULT_DATABASE_URL_NEW" okwan.dump
+   python -m okwan_vault tenant list
+   OKWAN_VAULT_DATABASE_URL="$OKWAN_VAULT_DATABASE_URL_NEW" python -m okwan_vault tenant list
+   ```
+
+   pg_dump warns that `tenants` refers to itself. Postgres checks those
+   references when the table's copy ends, so the order of its rows does
+   not matter (rehearsed with an account stored after its merchants, into
+   a new server, as a new Neon project is). The two lists must be the
+   same. If the restore stops on an error,
+   nothing was written (one transaction): resume the service (step 7)
+   without changing anything and come back to it.
+6. Render → `okwan` → *Environment*: set `OKWAN_VAULT_DATABASE_URL` to the
+   new connection string. Set the Codespaces secret
+   `OKWAN_VAULT_DATABASE_URL` to it too, so operator commands use it.
+7. Render → `okwan` → *Resume Service*. When it is up:
+   `https://api.okwan.ai/healthz` says `"vault": "postgres"`; sign in at
+   `app.okwan.ai`; the Shopify card still says Connected (its tokens were
+   copied, sealed, with the rest).
+8. Delete `okwan.dump` from the Codespace: it holds every account's
+   sealed credentials and records. Keep the old Neon project for a week
+   as the way back (setting the old string back loses what was written
+   since), then delete it.
+9. Tell the engineer, so the privacy policy and the subprocessor list
+   name Oregon for Neon.
+
 ### Switching on card payments (once)
 
 In the company's Stripe account (Global Tech Startup LLC), live mode. Other
