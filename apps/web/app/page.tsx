@@ -282,6 +282,13 @@ function Hero() {
             story about the same money. Okwan matches them record by record and says what agrees, what
             differs and why, as an engine your product embeds.
           </p>
+          <p className="mt-5 text-[15px] text-ink-soft">
+            Okwan is in private beta.{" "}
+            <a href={CONTACT} className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+              Contact us
+            </a>{" "}
+            for early access.
+          </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <a
               href={CONTACT}
@@ -315,7 +322,7 @@ function Hero() {
 
 function Facts() {
   const facts = [
-    ["11", "connectors live today"],
+    ["11", "connectors built, in private beta"],
     ["7", "verdicts, where most tools give two"],
     ["1 → 3", "one definition becomes an API, a SQL view and an agent tool"],
     ["0", "write access to any payment rail"],
@@ -399,7 +406,7 @@ function Retail() {
                 className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] ${c.status === "live" ? "bg-ink text-white" : "border border-line-strong text-ink-muted"}`}
               >
                 {c.status === "live" && <span className="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />}
-                {c.status === "live" ? "Live" : "In discovery"}
+                {c.status === "live" ? "In private beta" : "In discovery"}
               </span>
               <h3 className="mt-5 text-[19px] font-semibold tracking-[-0.015em]">{c.title}</h3>
               <p className="mt-2 flex-1 text-[15px] leading-relaxed text-ink-soft">{c.body}</p>
@@ -542,8 +549,8 @@ function How() {
 }
 
 const CONNECTORS = [
-  "Shopify", "Square", "Clover", "Stripe", "PayPal", "Paystack",
-  "Avalara", "Gusto", "PostgreSQL", "WhatsApp", "Imported files",
+  "Shopify", "Square", "Clover", "Stripe", "PayPal",
+  "Avalara", "Gusto", "PostgreSQL", "Imported files",
 ];
 
 const QUERY = `curl https://api.okwan.ai/v1/query \\
@@ -563,10 +570,10 @@ function Developers() {
             Query across systems in one statement.
           </h2>
           <p className="mt-5 max-w-[520px] text-[17px] leading-[1.6] text-ink-soft">
-            Federated SQL over live connectors. Only the tables a query names are fetched, and only
+            Federated SQL over your connectors. Only the tables a query names are fetched, and only
             when it runs: no pipeline, and no copy of a connected system&apos;s data.
           </p>
-          <p className="mt-8 font-mono text-[12px] uppercase tracking-[0.14em] text-ink-muted">Connected today</p>
+          <p className="mt-8 font-mono text-[12px] uppercase tracking-[0.14em] text-ink-muted">Connectors</p>
           <ul className="mt-3 flex flex-wrap gap-2">
             {CONNECTORS.map((c) => (
               <li key={c} className="rounded-full border border-line-strong px-3 py-1 text-[14px] text-ink">{c}</li>
