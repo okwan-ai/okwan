@@ -39,7 +39,9 @@ function check(ok, what) {
   if (!ok) failed++;
 }
 
-const unescape = (s) => s.replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+// One pass, so an escaped "&" is never read as the start of another entity.
+const ENTITIES = { "&amp;": "&", "&#x27;": "'", "&quot;": '"' };
+const unescape = (s) => s.replace(/&(?:amp|#x27|quot);/g, (e) => ENTITIES[e]);
 
 /** Every link on the page as [text, href]. */
 function links(html) {
