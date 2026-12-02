@@ -61,10 +61,26 @@ async function page(path) {
   return { status: res.status, html: await res.text() };
 }
 
-/** The page's text, as a reader sees it (tags and the RSC payload out). */
+/** The page's text, as a reader sees it: its script elements (the RSC
+ *  payload) taken out by a scan, not a pattern, so no spelling of a closing
+ *  tag slips through (as connect-navigation-attacks.mjs does), then its tags. */
 function text(html) {
-  return html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'")
-    .replace(/\s+/g, " ");
+  const lower = html.toLowerCase();
+  let shown = "";
+  let at = 0;
+  for (;;) {
+    const open = lower.indexOf("<script", at);
+    if (open === -1) {
+      shown += html.slice(at);
+      break;
+    }
+    shown += `${html.slice(at, open)} `;
+    const close = lower.indexOf("</script", open);
+    if (close === -1) break;
+    const end = lower.indexOf(">", close);
+    at = end === -1 ? html.length : end + 1;
+  }
+  return shown.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
 }
 
 const failures = [];
