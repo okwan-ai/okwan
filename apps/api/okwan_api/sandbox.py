@@ -9,6 +9,10 @@ checks, open items, decisions and webhooks included.
 
 - **Keys.** A sandbox's keys start `okw_test_`; the tenant decides, never
   the caller (okwan_vault.apikey).
+- **A merchant to try.** A sandbox starts with one merchant, the sample
+  store (SAMPLE_MERCHANT), and gets it again whenever it is asked for
+  (`POST /v1/sandbox`, which Test mode's switch sends) with no merchant
+  left: nothing to add or connect before the first check.
 - **Data.** The sandbox and every merchant made in it start with the
   sample café's week (docs/samples/imports): its processor's batch report
   and its bank statement, imported as files, so the batches-against-
@@ -83,6 +87,15 @@ SWEEP_SECONDS = 3600
 logger = logging.getLogger("okwan.sandbox")
 #: One refresh of a tenant at a time in this process.
 _refreshing: dict[str, asyncio.Lock] = {}
+#: One sandbox's first merchant made at a time: two requests asking for an
+#: empty sandbox at once make one sample store, not two (one API instance).
+_furnishing: dict[str, asyncio.Lock] = {}
+
+#: The merchant every sandbox starts with, named as the sample check names
+#: its store: its Shopify, PayPal and Stripe are the sample week
+#: (okwan_recon.sample) and its files the sample café's, so Test mode has a
+#: merchant to check from its first minute, with nothing to add or connect.
+SAMPLE_MERCHANT = "Sample store"
 
 #: The sample week as docs/samples/imports holds it (tests/test_sandbox.py
 #: keeps the two the same): the processor's batch report and the bank's
@@ -242,6 +255,18 @@ async def seeded(tenant_id: str) -> None:
         raise
 
 
+async def furnished(sandbox_id: str) -> None:
+    """A sandbox with no merchant gets the sample store, seeded like any
+    merchant made in it. One that has a merchant, its own or this one, is
+    left as it is: the sample store comes back only to an empty sandbox."""
+    store = get_store()
+    async with _furnishing.setdefault(sandbox_id, asyncio.Lock()):
+        if await store.children_of(sandbox_id):
+            return
+        merchant = await store.create_tenant(SAMPLE_MERCHANT, parent_id=sandbox_id)
+        await seeded(merchant.id)
+
+
 def _out(t) -> dict[str, Any]:
     return {"id": t.id, "name": t.name, "sandbox_of": t.sandbox_of, "api_version": t.api_version,
             "created_at": t.created_at.isoformat()}
@@ -278,6 +303,8 @@ def build_router() -> APIRouter:
             # A week missing, half made or old is put back, in every tenant of it.
             for t in await store.subtree(made.id, 8):
                 await refresh(t.id)
+        # Made, or found empty: the sample store, so there is a merchant to try.
+        await furnished(made.id)
         response.status_code = 201 if new else 200
         return _out(made)
 

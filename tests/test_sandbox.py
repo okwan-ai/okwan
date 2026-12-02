@@ -18,6 +18,7 @@ What must hold:
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -387,6 +388,59 @@ async def test_the_sample_is_only_shopify_paypal_and_stripe(world):
     r = await w.client.post(f"/v1/tenants/{merchant['id']}/reconciliations/square_payments_payouts", headers=_auth(key))
     assert r.status_code == 401, r.text
     assert (await _check(w, key, merchant["id"]))["summary"]
+
+
+async def test_a_sandbox_starts_with_the_sample_store_ready_to_check(world):
+    """Test mode has a merchant from its first minute: the sample store,
+    with the sample week in its files and its Shopify, PayPal and Stripe."""
+    w = world
+    await _sandbox(w)
+    key = (await _test_key(w))["secret"]
+    children = (await w.client.get("/v1/tenants", headers=_auth(key))).json()["children"]
+    assert [c["name"] for c in children] == [sandbox.SAMPLE_MERCHANT]
+    store_id = children[0]["id"]
+    r = await w.client.post(f"/v1/tenants/{store_id}/reconciliations/across/rails", headers=_auth(key))
+    assert r.status_code == 200, r.text
+    assert tuple(r.json()["summary"][k] for k in SAMPLE_COUNTS) == (8, 4, 2, 1, 1)
+    assert (await _check(w, key, store_id))["summary"]
+    # The live account has gained no merchant.
+    live = (await w.client.get("/v1/tenants", headers=_auth(w.admin))).json()["children"]
+    assert sandbox.SAMPLE_MERCHANT not in {c["name"] for c in live}
+
+
+async def test_the_sample_store_comes_back_only_to_an_empty_sandbox(world):
+    w = world
+    made = await _sandbox(w)
+    key = (await _test_key(w))["secret"]
+
+    def names():
+        return w.client.get("/v1/tenants", headers=_auth(key))
+
+    # A sandbox made before it started with one (no route deletes a merchant).
+    first = (await names()).json()["children"][0]["id"]
+    await w.store.delete_tenant(first)
+    assert (await names()).json()["children"] == []
+    # Asked for again (Test mode switched on): an empty sandbox gets it back.
+    assert (await _sandbox(w))["id"] == made["id"]
+    again = (await names()).json()["children"]
+    assert [c["name"] for c in again] == [sandbox.SAMPLE_MERCHANT] and again[0]["id"] != first
+    # One with a merchant of its own is left as it is.
+    mine = (await w.client.post("/v1/tenants", headers=_auth(key), json={"name": "Mine"})).json()
+    await w.store.delete_tenant(again[0]["id"])
+    await _sandbox(w)
+    assert [c["id"] for c in (await names()).json()["children"]] == [mine["id"]]
+
+
+async def test_many_asking_for_an_empty_sandbox_at_once_make_one_sample_store(world):
+    w = world
+    await _sandbox(w)
+    key = (await _test_key(w))["secret"]
+    first = (await w.client.get("/v1/tenants", headers=_auth(key))).json()["children"][0]["id"]
+    await w.store.delete_tenant(first)
+    rs = await asyncio.gather(*(w.client.post("/v1/sandbox", headers=_auth(w.admin)) for _ in range(6)))
+    assert {r.status_code for r in rs} == {200}
+    children = (await w.client.get("/v1/tenants", headers=_auth(key))).json()["children"]
+    assert [c["name"] for c in children] == [sandbox.SAMPLE_MERCHANT]
 
 
 async def _plant(w, tenant_id):

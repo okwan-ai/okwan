@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { tenantTree, testMode } from "@/lib/api";
 import { requireTenant } from "@/lib/guard";
-import { configured, connectors, railState, sampleRails } from "@/lib/merchants";
+import { configured, connectors, railState } from "@/lib/merchants";
 import { ago, SURFACE_LABEL, toFinding } from "@/lib/finding";
 import { defaultTab } from "@/lib/merchant-tabs";
 import { latestRuns } from "@/lib/stored-runs";
@@ -47,8 +47,8 @@ export default async function MerchantLayout({
   }
   // Display only: a grandchild is not in the direct list, so it shows its id.
   const name = tree?.children.find((c) => c.id === id)?.name || id;
-  const stateNow = railState(catalog.data, stored.data.configured);
-  const rails = testing ? sampleRails(stateNow) : stateNow;
+  // In Test mode the check reads the sample store: ready, with nothing connected.
+  const rails = { ...railState(catalog.data, stored.data.configured), sample: testing };
   // The newest stored run for this merchant: a read, never a run.
   const last = latest?.[id] ?? null;
   const initial = last && last.status === "ok" && last.summary

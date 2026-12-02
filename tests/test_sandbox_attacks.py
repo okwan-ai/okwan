@@ -359,7 +359,7 @@ async def test_s6_the_hourly_sweep_keeps_every_sandboxs_week_inside_the_check(wo
     live_files = len(await w.store.list_imports(w.shop.id))
     later = datetime.now(UTC) + timedelta(days=125)
     as_of(later.year, later.month, later.day)
-    assert await sandbox.refresh_all(now=later) == 2  # the sandbox and its merchant, nothing live
+    assert await sandbox.refresh_all(now=later) == 3  # the sandbox, its sample store and its merchant, nothing live
     assert len(await w.store.list_imports(w.shop.id)) == live_files
     for tenant_id in (made["id"], m["id"]):
         await _check(w, key, tenant_id)
@@ -428,7 +428,8 @@ async def test_s9_a_sandbox_holds_a_bounded_number_of_merchants_made_at_a_bounde
         if r.status_code != 201:
             break
         made_now += 1
-    assert r.status_code == 409 and made_now == sandbox.SANDBOX_TENANTS_MAX - 1
+    # The sandbox itself and the sample store it starts with take two places.
+    assert r.status_code == 409 and made_now == sandbox.SANDBOX_TENANTS_MAX - 2
 
 
 # ── S10 ────────────────────────────────────────────────────────────────

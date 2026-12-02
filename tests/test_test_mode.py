@@ -27,7 +27,12 @@ from okwan_vault import ADMIN, READ, accounts
 from okwan_vault.accounts import SESSION_PREFIX, new_token
 from okwan_vault.usage import quota
 
-from tests.test_sandbox import _auth, _sandbox, _test_key, world  # noqa: F401  (a fixture)
+from tests.test_sandbox import (  # noqa: F401  (a fixture)
+    _auth,
+    _sandbox,
+    _test_key,
+    world,
+)
 
 TEST = {"Okwan-Mode": "test"}
 LIVE = {"Okwan-Mode": "live"}
@@ -77,7 +82,8 @@ async def test_in_test_mode_the_session_is_the_sandbox(world):  # noqa: F811
     sb = r.json()
     tree = await _tree(w, token, TEST)
     assert tree["self"]["id"] == sb["id"] and tree["self"]["name"] == "Sandbox"
-    assert tree["children"] == []
+    # It starts with the sample store, a merchant to try (okwan_api.sandbox).
+    assert [c["name"] for c in tree["children"]] == ["Sample store"]
     # Its sample week, and the check over it, as a test key has them.
     files = (await w.client.get(f"/v1/tenants/{sb['id']}/imports", headers=_as(token, TEST))).json()["imports"]
     assert sorted(f["filename"] for f in files) == ["sample-bank-statement.csv", "sample-processor-batches.csv"]

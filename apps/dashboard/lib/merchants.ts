@@ -1,7 +1,6 @@
 import "server-only";
 import { cache } from "react";
 import { api, session, tenantTree, testMode, type Tenant } from "./api";
-import { FOLD_READS } from "./finding";
 
 export type Connector = {
   name: string;
@@ -28,6 +27,11 @@ export type MerchantRails = {
   partial: string[];
   /** False when the credentials listing failed for this merchant. */
   known: boolean;
+  /** Test mode: the check reads a sample store in place of Shopify, PayPal
+   *  and Stripe (okwan_recon.sample, for every sandbox tenant), so it is
+   *  ready with nothing connected. `ready` still says what is connected:
+   *  nothing, in a sandbox. */
+  sample?: boolean;
 };
 
 /** The connector catalog. Public and unmetered; one call per render. */
@@ -65,21 +69,7 @@ export const merchantsWithRails = cache(async (): Promise<MerchantRails[] | null
   return Promise.all(
     tree.children.map(async (tenant) => {
       const s = await configured(tenant.id);
-      const state = railState(catalog.data, s.ok ? s.data.configured : {});
-      return { tenant, ...(testing ? sampleRails(state) : state), known: s.ok };
+      return { tenant, ...railState(catalog.data, s.ok ? s.data.configured : {}), known: s.ok, sample: testing };
     }),
   );
 });
-
-/**
- * In Test mode a merchant's Shopify, PayPal and Stripe are a sample
- * store's week: the API reads them in place of the rails for any sandbox
- * tenant (okwan_recon.sample), so the check is ready with nothing
- * connected. Display and readiness only; the API decides what is read.
- */
-export function sampleRails(state: { ready: string[]; partial: string[] }) {
-  return {
-    ready: [...new Set([...state.ready, ...FOLD_READS])],
-    partial: state.partial.filter((c) => !(FOLD_READS as readonly string[]).includes(c)),
-  };
-}

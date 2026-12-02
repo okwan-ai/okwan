@@ -37,7 +37,10 @@ export const FOLD_READS = ["shopify", "paypal", "stripe"] as const;
 /** The payment rails the fold checks orders against (everything but the ledger). */
 export const FOLD_RAILS = FOLD_READS.filter((c) => c !== "shopify");
 
-export function missingFor(m: { ready: string[] }): string[] {
+/** What the check still needs connected. Nothing for a Test mode merchant
+ *  (`sample`): it reads the sample store, with nothing connected. */
+export function missingFor(m: { ready: string[]; sample?: boolean }): string[] {
+  if (m.sample) return [];
   return FOLD_READS.filter((c) => !m.ready.includes(c));
 }
 
