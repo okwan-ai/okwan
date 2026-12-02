@@ -67,7 +67,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from okwan_files import Mapping, prepare
-from okwan_vault import ADMIN, READ, DuplicateImport, SandboxRefused
+from okwan_vault import ADMIN, READ, DuplicateImport, SandboxFull, SandboxRefused, Tenant
 from okwan_vault.authz import ancestors
 from pydantic import BaseModel, Field
 
@@ -87,8 +87,9 @@ SWEEP_SECONDS = 3600
 logger = logging.getLogger("okwan.sandbox")
 #: One refresh of a tenant at a time in this process.
 _refreshing: dict[str, asyncio.Lock] = {}
-#: One sandbox's first merchant made at a time: two requests asking for an
-#: empty sandbox at once make one sample store, not two (one API instance).
+#: One sandbox's sample store asked for at a time in this process, so asks
+#: at once wait here rather than at the database. What holds the rule, on
+#: every instance, is the store's lock on the sandbox (create_in_sandbox).
 _furnishing: dict[str, asyncio.Lock] = {}
 
 #: The merchant every sandbox starts with, named as the sample check names
@@ -232,17 +233,22 @@ async def live_account(store, tenant) -> str:
 
 async def making_in(request: Request, actor) -> None:
     """Before a merchant or a key is made in a sandbox, on whichever route:
-    its account's hourly limit, and for a merchant the sandbox's size."""
+    its account's hourly limit."""
     store = get_store()
     enforce(request, (SANDBOX_CHANGE, await live_account(store, actor)))
 
 
-async def room_for_one(actor) -> None:
-    store = get_store()
-    chain = [actor.id, *await ancestors(store, actor.id)]
-    if len(await store.subtree(chain[-1], 8)) >= SANDBOX_TENANTS_MAX:
+async def merchant_in(name: str, parent_id: str) -> Tenant:
+    """A merchant made in a sandbox, with the sample week. The sandbox's
+    size is counted and the merchant written under the sandbox's lock in the
+    store, so merchants sent at once never take it past its size."""
+    try:
+        made = await get_store().create_in_sandbox(name, parent_id, max_tenants=SANDBOX_TENANTS_MAX)
+    except SandboxFull:
         raise HTTPException(409, f"the sandbox holds at most {SANDBOX_TENANTS_MAX} tenants: it is for trying "
-                                 "an integration, not for keeping merchants")
+                                 "an integration, not for keeping merchants") from None
+    await seeded(made.id)
+    return made
 
 
 async def seeded(tenant_id: str) -> None:
@@ -258,13 +264,15 @@ async def seeded(tenant_id: str) -> None:
 async def furnished(sandbox_id: str) -> None:
     """A sandbox with no merchant gets the sample store, seeded like any
     merchant made in it. One that has a merchant, its own or this one, is
-    left as it is: the sample store comes back only to an empty sandbox."""
-    store = get_store()
+    left as it is: the sample store comes back only to an empty sandbox.
+    "No merchant" is read under the same lock in the store as every merchant
+    made in the sandbox is written, so a merchant made at the same moment on
+    another route, or a second instance's ask, is always seen."""
     async with _furnishing.setdefault(sandbox_id, asyncio.Lock()):
-        if await store.children_of(sandbox_id):
-            return
-        merchant = await store.create_tenant(SAMPLE_MERCHANT, parent_id=sandbox_id)
-        await seeded(merchant.id)
+        merchant = await get_store().create_in_sandbox(
+            SAMPLE_MERCHANT, sandbox_id, max_tenants=SANDBOX_TENANTS_MAX, only_if_empty=True)
+        if merchant is not None:
+            await seeded(merchant.id)
 
 
 def _out(t) -> dict[str, Any]:

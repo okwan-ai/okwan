@@ -61,6 +61,7 @@ from .models import (
     ItemBusy,
     ItemGone,
     RunRecord,
+    SandboxFull,
     SandboxRefused,
     SealedCredential,
     Suggestion,
@@ -326,6 +327,47 @@ class PostgresStore:
             )
         except asyncpg.ForeignKeyViolationError:
             raise KeyError(f"unknown parent tenant {parent_id!r}") from None
+        return _tenant(row)
+
+    async def create_in_sandbox(self, name: str, parent_id: str, *, max_tenants: int,
+                                only_if_empty: bool = False) -> Tenant | None:
+        """A tenant made under `parent_id`, in a sandbox, while the sandbox
+        holds fewer than `max_tenants` (SandboxFull otherwise). With
+        `only_if_empty`, only while the parent has no tenant under it; None
+        when it has one.
+
+        The count and the write are one transaction holding the sandbox's
+        lock, so requests at once, from any instance of the API, are counted
+        one after the other: each sees what the one before it made. The row
+        is stamped when it is written (clock_timestamp), in that order, not
+        when its transaction began waiting.
+        """
+        tenant_id = f"ten_{uuid.uuid4().hex[:16]}"
+        async with self.pool.acquire() as con, con.transaction():
+            root = await con.fetchrow(
+                "WITH RECURSIVE up AS (SELECT id, parent_id, sandbox FROM tenants WHERE id = $1 "
+                "UNION ALL SELECT t.id, t.parent_id, t.sandbox FROM tenants t JOIN up ON t.id = up.parent_id) "
+                "SELECT id, sandbox FROM up WHERE parent_id IS NULL", parent_id)
+            if root is None:
+                raise KeyError(f"unknown parent tenant {parent_id!r}")
+            if not root["sandbox"]:
+                raise SandboxRefused("not in a sandbox")
+            await con.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"sandbox:{root['id']}")
+            if only_if_empty and await con.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM tenants WHERE parent_id = $1)", parent_id):
+                return None
+            if len(await _subtree(con, root["id"])) >= max_tenants:
+                raise SandboxFull(root["id"])
+            try:
+                row = await con.fetchrow(
+                    "INSERT INTO tenants (id, name, parent_id, api_version, sandbox, created_at) "
+                    "SELECT $1, $2, id, COALESCE(api_version, $4), sandbox, clock_timestamp() FROM tenants "
+                    "WHERE id = $3 RETURNING id, name, parent_id, created_at, api_version, sandbox, sandbox_of",
+                    tenant_id, name, parent_id, versions.current())
+            except asyncpg.ForeignKeyViolationError:
+                raise KeyError(f"unknown parent tenant {parent_id!r}") from None
+        if row is None:
+            raise KeyError(f"unknown parent tenant {parent_id!r}")
         return _tenant(row)
 
     async def get_tenant(self, tenant_id: str) -> Tenant | None:

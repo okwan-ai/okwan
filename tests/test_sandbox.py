@@ -40,6 +40,7 @@ from okwan_vault import (
     EnvMasterKey,
     MemoryStore,
     PostgresStore,
+    SandboxFull,
     SandboxRefused,
     apikey,
     new_key,
@@ -441,6 +442,37 @@ async def test_many_asking_for_an_empty_sandbox_at_once_make_one_sample_store(wo
     assert {r.status_code for r in rs} == {200}
     children = (await w.client.get("/v1/tenants", headers=_auth(key))).json()["children"]
     assert [c["name"] for c in children] == [sandbox.SAMPLE_MERCHANT]
+
+
+async def test_the_store_makes_a_sandbox_merchant_only_within_its_rules(world):
+    """create_in_sandbox, which every merchant made in a sandbox goes
+    through: only in a sandbox, never past its size, and with
+    `only_if_empty` only under a parent with nothing under it. Merchants
+    made at once are counted one after the other."""
+    w = world
+    made = await _sandbox(w)
+    store = w.store
+    with pytest.raises(SandboxRefused):
+        await store.create_in_sandbox("Live", w.acme.id, max_tenants=99)
+    with pytest.raises(SandboxRefused):
+        await store.create_in_sandbox("Live", w.shop.id, max_tenants=99)
+    with pytest.raises(KeyError):
+        await store.create_in_sandbox("Nowhere", "ten_0000000000000000", max_tenants=99)
+    first = (await store.children_of(made["id"]))[0]
+    assert await store.create_in_sandbox("Again", made["id"], max_tenants=99, only_if_empty=True) is None
+    # Under a merchant: in the sandbox, counted against the whole of it.
+    held = len(await store.subtree(made["id"], 8))
+    under = await store.create_in_sandbox("Under", first.id, max_tenants=held + 1)
+    assert (under.parent_id, under.sandbox, under.sandbox_of) == (first.id, True, None)
+    assert under.api_version == made["api_version"]
+    with pytest.raises(SandboxFull):
+        await store.create_in_sandbox("One more", made["id"], max_tenants=held + 1)
+    rs = await asyncio.gather(*(store.create_in_sandbox(f"At once {i}", made["id"], max_tenants=held + 5)
+                                for i in range(12)), return_exceptions=True)
+    assert sum(not isinstance(r, BaseException) for r in rs) == 4, rs
+    assert all(isinstance(r, SandboxFull) for r in rs if isinstance(r, BaseException)), rs
+    assert len(await store.subtree(made["id"], 8)) == held + 5
+    assert all(t.sandbox for t in await store.subtree(made["id"], 8))
 
 
 async def _plant(w, tenant_id):

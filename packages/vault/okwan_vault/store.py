@@ -48,6 +48,7 @@ from .models import (
     ImportFile,
     ItemGone,
     RunRecord,
+    SandboxFull,
     SandboxRefused,
     SealedCredential,
     Suggestion,
@@ -85,6 +86,8 @@ class Store(Protocol):
 
     async def create_tenant(self, name: str, parent_id: str | None = None, *,
                             api_version: str | None = None) -> Tenant: ...
+    async def create_in_sandbox(self, name: str, parent_id: str, *, max_tenants: int,
+                                only_if_empty: bool = False) -> Tenant | None: ...
     async def get_tenant(self, tenant_id: str) -> Tenant | None: ...
     async def make_sandbox(self, account_id: str) -> tuple[Tenant, bool]: ...
     async def sandbox_for(self, account_id: str) -> Tenant | None: ...
@@ -414,6 +417,26 @@ class MemoryStore:
         )
         self._tenants[tenant.id] = tenant
         return tenant
+
+    async def create_in_sandbox(self, name: str, parent_id: str, *, max_tenants: int,
+                                only_if_empty: bool = False) -> Tenant | None:
+        """A tenant made under `parent_id`, in a sandbox, while the sandbox
+        holds fewer than `max_tenants` (SandboxFull otherwise). With
+        `only_if_empty`, only while the parent has no tenant under it; None
+        when it has one. The check and the write have nothing between them,
+        so tenants made at once are counted one after the other."""
+        root = self._tenants.get(parent_id)
+        if root is None:
+            raise KeyError(f"unknown parent tenant {parent_id!r}")
+        while root.parent_id is not None:
+            root = self._tenants[root.parent_id]
+        if not root.sandbox:
+            raise SandboxRefused("not in a sandbox")
+        if only_if_empty and any(t.parent_id == parent_id for t in self._tenants.values()):
+            return None
+        if len(self._subtree(root.id)) >= max_tenants:
+            raise SandboxFull(root.id)
+        return await self.create_tenant(name, parent_id)
 
     async def get_tenant(self, tenant_id: str) -> Tenant | None:
         return self._tenants.get(tenant_id)

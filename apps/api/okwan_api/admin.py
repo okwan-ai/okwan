@@ -146,17 +146,12 @@ def build_router() -> APIRouter:
         if len(await ancestors(get_store(), actor.id)) >= MAX_DEPTH:
             raise HTTPException(400, TOO_DEEP)
         if actor.sandbox:
-            from .sandbox import making_in, room_for_one
+            # Counted and made under the sandbox's lock, with the sample week.
+            from .sandbox import making_in, merchant_in
 
             await making_in(request, actor)
-            await room_for_one(actor)
-        tenant = await get_store().create_tenant(body.name, parent_id=actor.id)
-        if tenant.sandbox:
-            # A merchant made in the sandbox starts with the sample week.
-            from .sandbox import seeded
-
-            await seeded(tenant.id)
-        return _public(tenant)
+            return _public(await merchant_in(body.name, actor.id))
+        return _public(await get_store().create_tenant(body.name, parent_id=actor.id))
 
     @router.post("/{tenant_id}/keys", status_code=201)
     async def issue_key(
