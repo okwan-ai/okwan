@@ -162,6 +162,7 @@ jobs:
           pw=$(openssl rand -hex 16)
           echo "::add-mask::$pw"
           UI_CHECK_EMAIL=connect@okwan.test UI_CHECK_PASSWORD=$pw UI_CHECK_API_PORT=8002 \
+            UI_CHECK_OTHER_EMAIL=other@okwan.test UI_CHECK_OTHER_PASSWORD=$pw-other \
             OKWAN_GUSTO_CLIENT_ID=stand-in OKWAN_GUSTO_CLIENT_SECRET=stand-in \
             OKWAN_SHOPIFY_CLIENT_ID=stand-in OKWAN_SHOPIFY_CLIENT_SECRET=stand-in OKWAN_DASHBOARD_URL=http://127.0.0.1:3002 \
             nohup python ../../scripts/ui_server.py > ui_server_connect.log 2>&1 &
@@ -176,10 +177,10 @@ jobs:
             node scripts/shopify-connect-attacks.mjs
           BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
             node scripts/connect-next-step.mjs
-          # Last: it adds merchants, a sandbox and a second account (signed up
-          # through the API's dev mailer, whose link is in its log).
+          # Last: it adds merchants and a sandbox. The second account it signs
+          # in as is the seed's (UI_CHECK_OTHER_EMAIL above).
           BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
-            API_LOG=ui_server_connect.log node scripts/connect-next-step-attacks.mjs
+            OTHER_EMAIL=other@okwan.test OTHER_PASSWORD=$pw-other node scripts/connect-next-step-attacks.mjs
       - if: failure() && matrix.app == 'dashboard'
         uses: actions/upload-artifact@v4
         with:

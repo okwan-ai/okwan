@@ -46,30 +46,31 @@
 // the session and mode only). On a shared browser, a second account signed
 // in within five minutes of the first account's own connection is told
 // "This connection belongs to your workspace" and offered its own merchant.
-// Needs a second account: set API_LOG (below); skipped otherwise.
+// Needs a second account: set OTHER_EMAIL (below); skipped otherwise.
 //
 // Against the seeded API (scripts/ui_server.py) and the built dashboard:
 //   UI_CHECK_EMAIL=connect@okwan.test UI_CHECK_PASSWORD=… UI_CHECK_API_PORT=8031 \
+//     UI_CHECK_OTHER_EMAIL=other@okwan.test UI_CHECK_OTHER_PASSWORD=… \
 //     OKWAN_GUSTO_CLIENT_ID=stand-in OKWAN_GUSTO_CLIENT_SECRET=stand-in \
 //     OKWAN_SHOPIFY_CLIENT_ID=stand-in OKWAN_SHOPIFY_CLIENT_SECRET=stand-in \
-//     OKWAN_DASHBOARD_URL=http://127.0.0.1:3031 python scripts/ui_server.py > api.log 2>&1
+//     OKWAN_DASHBOARD_URL=http://127.0.0.1:3031 python scripts/ui_server.py
 //   OKWAN_API_URL=http://127.0.0.1:8031 npx next start -p 3031   (apps/dashboard, after npm run build)
 //   BASE=http://127.0.0.1:3031 API=http://127.0.0.1:8031 EMAIL=connect@okwan.test PASSWORD=… \
-//     API_LOG=api.log NODE_PATH=$(npm root -g) node scripts/connect-next-step-attacks.mjs
-// API_LOG is the API's log, where its dev mailer writes a signup's
-// verification link: a second account is signed up through the API's own
-// /v1/signup and /v1/signup/verify with it. NODE_PATH lets the sheet's check
-// load Playwright (as layout-check.mjs does); without either, those checks
-// are skipped and say so.
+//     OTHER_EMAIL=other@okwan.test OTHER_PASSWORD=… node scripts/connect-next-step-attacks.mjs
+// OTHER_EMAIL and OTHER_PASSWORD sign in as the second account the seed made
+// (the attacker's pass signed one up through /v1/signup instead, reading the
+// dev mailer's link from the API's log). The sheet's check loads Playwright
+// from apps/dashboard (as layout-check.mjs does). Without either, those
+// checks are skipped and say so.
 
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const BASE = (process.env.BASE ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 const API = (process.env.API ?? "http://127.0.0.1:8000").replace(/\/$/, "");
 const EMAIL = process.env.EMAIL ?? "layout@okwan.test";
 const PASSWORD = process.env.PASSWORD;
-const API_LOG = process.env.API_LOG;
+const OTHER_EMAIL = process.env.OTHER_EMAIL;
+const OTHER_PASSWORD = process.env.OTHER_PASSWORD;
 if (!PASSWORD) throw new Error("PASSWORD is not set");
 const ORIGIN = new URL(BASE).origin;
 
@@ -263,7 +264,7 @@ for (const back of crafted) {
 check(strays.length === 0, `HELD: no crafted back draws a card or a link off the dashboard (${strays.join(" | ") || `${crafted.length} tried`})`);
 // The person's own merchant, its id spelled with escapes: links are canonical.
 {
-  const spelled = kofi.id.replace(/^t/, "%74").replace(/_/, "%5F");
+  const spelled = kofi.id.replace(/^t/, "%74").replace(/_/g, "%5F");
   const r = await pageFor("shopify", `/merchants/${spelled}?tab=connections`, FROM_HERE, kofi.id);
   const run = r.links.find(([t]) => t === "Run the check");
   check(run && run[1].origin === ORIGIN && run[1].pathname === `/merchants/${kofi.id}` && run[1].search === "?tab=findings",
@@ -321,27 +322,20 @@ if (testOff.status !== 200 || jar.has("okwan_mode")) throw new Error(`Test mode 
   check(r.status === 200 && r.card === null, `HELD: live, back naming the sandbox's merchant draws no card (${describe(r)})`);
 }
 
-// ── a second account (API_LOG) ─────────────────────────────────────────
+// ── a second account (OTHER_EMAIL) ─────────────────────────────────────
+// Seeded beside the first by scripts/ui_server.py (UI_CHECK_OTHER_EMAIL),
+// with one merchant of its own, "Other's Shop".
 let other = null;
-if (API_LOG) {
-  const email = `next-step-other-${Date.now()}@okwan.test`;
-  const password = "other-account-pass-1";
-  const s = await fetch(`${API}/v1/signup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-  if (s.status !== 202) throw new Error(`signup: ${s.status}`);
-  let link = null;
-  for (let i = 0; i < 20 && !link; i++) {
-    await new Promise((ok) => setTimeout(ok, 250));
-    link = [...readFileSync(API_LOG, "utf8").matchAll(/dev mailer — verify (\S+) at (\S+)/g)].find((m) => m[1] === email)?.[2] ?? null;
-  }
-  if (!link) throw new Error(`no verification link for ${email} in ${API_LOG}`);
-  const v = await fetch(`${API}/v1/signup/verify`, {
+if (OTHER_EMAIL && OTHER_PASSWORD) {
+  const s = await fetch(`${API}/v1/sessions`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: new URL(link).searchParams.get("token"), password }),
+    body: JSON.stringify({ email: OTHER_EMAIL, password: OTHER_PASSWORD }),
   });
-  const verified = await v.json();
-  if (v.status !== 201) throw new Error(`verify: ${v.status}`);
-  const shop = await (await apiAs(verified.session, "/v1/tenants", { method: "POST", body: JSON.stringify({ name: "Other's Shop" }) })).json();
-  other = { email, password, id: verified.tenant.id, merchant: shop };
+  if (!s.ok) throw new Error(`the second account's sign-in: ${s.status}`);
+  const theirs = await (await apiAs((await s.json()).session, "/v1/tenants")).json();
+  const shop = theirs.children.find((c) => c.name === "Other's Shop");
+  if (!shop) throw new Error("the second account's merchant is missing: seed it with UI_CHECK_OTHER_EMAIL");
+  other = { email: OTHER_EMAIL, password: OTHER_PASSWORD, id: theirs.self.id, merchant: shop };
 }
 
 if (other) {
@@ -353,7 +347,7 @@ if (other) {
   check(theirs.card === null && strip(theirs, other.merchant.id) === strip(none, "ten_0000000000000000"),
     `HELD: another account's merchant draws no card and the same page as an id that does not exist (${describe(theirs)})`);
 } else {
-  console.log("skip another account's merchant, and FINDING 3: set API_LOG to the API's log");
+  console.log("skip another account's merchant, and FINDING 3: set OTHER_EMAIL and OTHER_PASSWORD");
 }
 
 // ── HELD: the connect sheet's "Run the check" ──────────────────────────
@@ -381,7 +375,7 @@ if (chromium) {
     check(href.origin === ORIGIN && href.pathname === `/merchants/${kofi.id}` && href.search === "?tab=findings",
       `HELD: the connect sheet's Run the check goes to the merchant's own Findings (${href.href})`);
     // The same sheet on a merchant page whose id is spelled with escapes.
-    await tab.goto(`${BASE}/merchants/${kofi.id.replace(/_/, "%5F")}?tab=connections&connect=whatsapp`);
+    await tab.goto(`${BASE}/merchants/${kofi.id.replace(/_/g, "%5F")}?tab=connections&connect=whatsapp`);
     await tab.locator('input[name="access_token"]').fill("not-a-real-token");
     await tab.getByRole("button", { name: "Test and Save" }).click();
     await run.waitFor({ timeout: 15000 });
