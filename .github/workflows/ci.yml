@@ -176,6 +176,10 @@ jobs:
             node scripts/shopify-connect-attacks.mjs
           BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
             node scripts/connect-next-step.mjs
+          # Last: it adds merchants, a sandbox and a second account (signed up
+          # through the API's dev mailer, whose link is in its log).
+          BASE=http://127.0.0.1:3002 API=http://127.0.0.1:8002 EMAIL=connect@okwan.test PASSWORD=$pw \
+            API_LOG=ui_server_connect.log node scripts/connect-next-step-attacks.mjs
       - if: failure() && matrix.app == 'dashboard'
         uses: actions/upload-artifact@v4
         with:

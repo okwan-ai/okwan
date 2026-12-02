@@ -48,9 +48,10 @@ function links(html) {
   return [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [unescape(m[2]), unescape(m[1])]);
 }
 
-/** The result page as it would be shown after the callback wrote `done`. */
+/** The result page as it would be shown after the callback wrote `done`
+ *  (with `c`, the system, and `t`, whose connection, as the callback writes them). */
 async function result(connector, done) {
-  jar.set("okwan_connect_done", encodeURIComponent(JSON.stringify({ reason: "", test: "rows", rows: "1", detail: "", ...done })));
+  jar.set("okwan_connect_done", encodeURIComponent(JSON.stringify({ reason: "", test: "rows", rows: "1", detail: "", c: connector, ...done })));
   const res = await fetch(`${BASE}/integrations/${connector}/done`, { headers: { Cookie: cookie() }, redirect: "manual" });
   const html = await res.text();
   return { status: res.status, html: unescape(html), links: links(html) };
@@ -75,7 +76,7 @@ const NEXT = /What's next/;
 // A merchant with Shopify, PayPal and Stripe: run the check.
 {
   const back = page(kofi.id, "tab=connections");
-  const r = await result("shopify", { result: "connected", back });
+  const r = await result("shopify", { result: "connected", back, t: kofi.id });
   const run = r.links.find(([text]) => text === "Run the check");
   check(r.status === 200 && NEXT.test(r.html) && run?.[1] === page(kofi.id, "tab=findings"),
     `a merchant with every system the check reads is sent to run it (${run?.[1]})`);
@@ -86,7 +87,7 @@ const NEXT = /What's next/;
 // PayPal next, and say how many are in. The system just connected counts as
 // connected whatever the listing says.
 {
-  const r = await result("shopify", { result: "connected", back: page(accra.id, "tab=connections") });
+  const r = await result("shopify", { result: "connected", back: page(accra.id, "tab=connections"), t: accra.id });
   const go = r.links.find(([text]) => text.startsWith("Connect "));
   check(go?.[0] === "Connect PayPal" && go?.[1] === page(accra.id, "tab=connections&connect=paypal"),
     `a merchant missing systems is sent to connect the next of them (${go?.[0]} → ${go?.[1]})`);
@@ -97,7 +98,7 @@ const NEXT = /What's next/;
 
 // The workspace's own connection: checks run per merchant.
 {
-  const r = await result("shopify", { result: "connected", back: "/settings#own-connections" });
+  const r = await result("shopify", { result: "connected", back: "/settings#own-connections", t: tree.self.id });
   const go = r.links.find(([text]) => text === "Go to Merchants");
   check(NEXT.test(r.html) && go?.[1] === "/merchants" && /checks run for each merchant/.test(r.html) && /belongs to your workspace/.test(r.html),
     "the workspace's own connection points to its merchants");
@@ -106,15 +107,15 @@ const NEXT = /What's next/;
 // No next step: a merchant outside the account, a system the check does not
 // read, a connection that did not happen.
 {
-  const r = await result("shopify", { result: "connected", back: page("ten_0000000000000000", "tab=connections") });
+  const r = await result("shopify", { result: "connected", back: page("ten_0000000000000000", "tab=connections"), t: "ten_0000000000000000" });
   check(r.status === 200 && !NEXT.test(r.html), "a merchant outside the account gets no next step");
 }
 {
-  const r = await result("gusto", { result: "connected", back: page(kofi.id, "tab=connections") });
+  const r = await result("gusto", { result: "connected", back: page(kofi.id, "tab=connections"), t: kofi.id });
   check(r.status === 200 && !NEXT.test(r.html), "a system the check does not read (Gusto) gets no next step");
 }
 {
-  const r = await result("shopify", { result: "error", reason: "the store refused", back: page(accra.id, "tab=connections") });
+  const r = await result("shopify", { result: "error", reason: "the store refused", back: page(accra.id, "tab=connections"), t: accra.id });
   check(r.status === 200 && !NEXT.test(r.html) && r.links.some(([text]) => text === "Back"),
     "a connection that failed says only what happened, with Back");
 }

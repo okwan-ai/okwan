@@ -24,7 +24,16 @@ export default async function ConnectDone({ params }: { params: Promise<{ name: 
   if (!KNOWN.has(connector)) notFound();
   const label = railLabel(connector);
   const copy = connectCopy(connector);
-  const done = readDone((await cookies()).get(DONE_COOKIE)?.value);
+  const written = readDone((await cookies()).get(DONE_COOKIE)?.value);
+  const tree = await tenantTree();
+  // The account this browser is signed in to now, in the mode it is in now:
+  // the tenant itself and its merchants.
+  const ours = (t: string) => Boolean(tree && t && (t === tree.self.id || tree.children.some((c) => c.id === t)));
+  // One cookie serves every Connect button and outlives a sign-out and a
+  // switch to Test mode: what it says is shown only on its own system's
+  // page, and a connection is said to be made only to the account it was
+  // made for (attacker's pass, 2026-12-02).
+  const done = written && written.c === connector && (written.result !== "connected" || ours(written.t)) ? written : null;
   if (!done) {
     return (
       <>
@@ -41,7 +50,7 @@ export default async function ConnectDone({ params }: { params: Promise<{ name: 
   const q = done;
   const back = done.back;
   const connected = q.result === "connected";
-  const next = connected ? await nextAfter(connector, back) : null;
+  const next = connected && tree ? await nextAfter(connector, back, done.t, tree) : null;
   const title = connected ? `${label} is connected` : q.result === "declined" ? `${label} wasn't connected` : `${label} couldn't be connected`;
 
   return (
@@ -82,20 +91,21 @@ export default async function ConnectDone({ params }: { params: Promise<{ name: 
   );
 }
 
+type Tree = NonNullable<Awaited<ReturnType<typeof tenantTree>>>;
+
 /**
- * What to do after connecting a system the check reads, for whoever the
- * connection was made for (named by where Back goes). A merchant outside
- * the signed-in account's own, or one whose connections can't be read,
- * gets no next step: the page then says only what it said before.
+ * What to do after connecting a system the check reads, for the tenant the
+ * connection was made for (`t`), when where Back goes agrees: the account
+ * itself, or one of its merchants. Anything else, or a merchant whose
+ * connections can't be read, gets no next step.
  */
-async function nextAfter(connector: string, back: string): Promise<NextStep | null> {
+async function nextAfter(connector: string, back: string, t: string, tree: Tree): Promise<NextStep | null> {
   if (!(FOLD_READS as readonly string[]).includes(connector)) return null;
   const whose = connectedFor(back);
-  const tree = whose ? await tenantTree() : null;
-  if (!whose || !tree) return null;
-  if (whose === "self") return workspaceNext(tree.children.map((c) => ({ id: c.id, name: c.name })));
-  if (!tree.children.some((c) => c.id === whose.merchant)) return null;
-  const [catalog, stored] = await Promise.all([connectors(), configured(whose.merchant)]);
+  if (!whose) return null;
+  if (whose === "self") return t === tree.self.id ? workspaceNext(tree.children.map((c) => ({ id: c.id, name: c.name }))) : null;
+  if (whose.merchant !== t || !tree.children.some((c) => c.id === t)) return null;
+  const [catalog, stored] = await Promise.all([connectors(), configured(t)]);
   if (!catalog.ok || !stored.ok) return null;
-  return merchantNext(whose.merchant, railState(catalog.data, stored.data.configured).ready, connector);
+  return merchantNext(t, railState(catalog.data, stored.data.configured).ready, connector);
 }

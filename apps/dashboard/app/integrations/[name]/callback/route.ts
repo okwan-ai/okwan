@@ -35,7 +35,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
   const finish = (q: Partial<Done> & { result: Done["result"] }, ended: boolean) => {
     const res = NextResponse.redirect(publicUrl(req, `/integrations/${connector}/done`), 303);
     if (ended) res.cookies.set(CONNECT_COOKIE, "", { path: CONNECT_COOKIE_PATH, maxAge: 0 });
-    res.cookies.set(DONE_COOKIE, JSON.stringify({ reason: "", test: "", rows: "", detail: "", ...q, back }), {
+    // `c` and `t`: which system and whose connection, so the result page
+    // shows this only on this system's page, to the account it was for.
+    const whose = { c: connector, t: ours ? pending.t : "" };
+    res.cookies.set(DONE_COOKIE, JSON.stringify({ reason: "", test: "", rows: "", detail: "", ...q, back, ...whose }), {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
