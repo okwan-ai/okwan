@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { apiUrl, tenantTree, testMode } from "@/lib/api";
 import { railLabel, type RunDigest } from "@/lib/finding";
 import { digest, seenFindings, storedRuns } from "@/lib/runs";
@@ -7,6 +8,7 @@ import { operatorMe } from "@/lib/ops";
 import { myUsage } from "@/lib/usage";
 import { Sidebar } from "./_components/sidebar";
 import { IdleGuard } from "./_components/idle-guard";
+import { NavProgress } from "./_components/nav-progress";
 import { SupportPanel } from "./_components/support-panel";
 import { ModeStamp, TestModeBanner, TestModeProvider } from "./_components/test-mode";
 import { TopBar } from "./_components/top-bar";
@@ -47,6 +49,8 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-screen">
+        {/* Reads the URL, so it waits for it in its own boundary. */}
+        <Suspense fallback={null}><NavProgress /></Suspense>
         <a
           href="#main"
           className="sr-only rounded-lg bg-ink text-canvas focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:px-4 focus:py-3"
