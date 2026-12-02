@@ -17,6 +17,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
+import asyncpg
 import pytest
 from okwan_core import versions
 from okwan_vault import EnvMasterKey, PostgresStore, new_key
@@ -375,6 +376,92 @@ async def test_a_scope_never_outlives_its_transaction(store, two, ending):
                     raise RuntimeError("the request failed half way")
         except RuntimeError:
             pass
+        assert await con.fetchval("SELECT current_user") == login
+        assert await con.fetchval("SELECT coalesce(current_setting('okwan.tenant_ids', true), '')") == ""
+
+
+# ── a connection goes back to the pool without a reset ─────────────────
+# asyncpg's default reset sends a statement each time a connection is
+# returned: one more round trip to the database on every read. The store
+# returns connections with nothing to reset (postgres._returned), which is
+# safe only while nothing it sends outlives a transaction.
+
+_LASTING = {
+    "a session advisory lock": r"pg_(?:try_)?advisory_lock(?:_shared)?\s*\(",
+    "a session setting": r"set_config\([^)]*,\s*false\s*\)",
+    "a SET or RESET statement": r"\.(?:execute|fetch\w*)\(\s*f?[\"']\s*(?:SET|RESET)\b",
+    "a LISTEN": r"\bLISTEN\b",
+    "a cursor": r"\.cursor\(|\bWITH\s+HOLD\b",
+}
+
+
+def test_the_store_sets_nothing_that_outlives_a_transaction():
+    source = Path(pg.__file__).read_text()
+    found = {what: re.findall(rx, source) for what, rx in _LASTING.items()}
+    assert not any(found.values()), f"session state a returned connection would keep: {found}"
+    schema = Path(pg.__file__).with_name("schema.sql").read_text()
+    assert not re.findall(r"(?im)^\s*(?:SET|RESET)\s", schema), "the migration sets a session setting"
+    assert "reset=_returned" in source
+
+
+def test_the_guard_finds_what_it_looks_for():
+    """Each pattern catches the thing it names, so a clean pass means something."""
+    lasting = [
+        "await con.fetchval(\"SELECT pg_advisory_lock(1)\")",
+        "await con.execute(\"SELECT pg_try_advisory_lock(1)\")",
+        "await con.execute(\"SELECT set_config('role', $1, false)\", r)",
+        "await con.execute(\"SET statement_timeout = 5000\")",
+        "await con.execute('RESET role')",
+        "await con.execute(\"LISTEN changes\")",
+        "async for row in con.cursor(\"SELECT 1\"):",
+        "DECLARE c CURSOR WITH HOLD FOR SELECT 1",
+    ]
+    for line in lasting:
+        assert any(re.search(rx, line) for rx in _LASTING.values()), line
+    harmless = [
+        "await con.fetchval(\"SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))\", k)",
+        "\"SELECT set_config('okwan.tenant_ids', $1, true), set_config('role', $2, true)\"",
+        "\"UPDATE sessions SET last_seen_at = now() WHERE token_hash = $1\"",
+        "\"SET kind = EXCLUDED.kind, mapping = EXCLUDED.mapping, updated_at = now() \"",
+    ]
+    for line in harmless:
+        assert not any(re.search(rx, line) for rx in _LASTING.values()), line
+
+
+@needs_db
+async def test_a_connection_goes_back_to_the_pool_without_a_round_trip(store):
+    sent: list[str] = []
+
+    def log(q):
+        sent.append(q.query)
+
+    async with store.pool.acquire() as con:
+        pid = await con.fetchval("SELECT pg_backend_pid()")
+        con.add_query_logger(log)
+    assert sent == [], f"returning a connection sent {sent}"
+    async with store.pool.acquire() as con:
+        con.remove_query_logger(log)
+        assert await con.fetchval("SELECT pg_backend_pid()") == pid, "not the connection just returned"
+
+
+@needs_db
+@pytest.mark.parametrize("state", ["open", "failed"])
+async def test_a_connection_returned_inside_a_scope_comes_back_without_it(store, two, state):
+    """A request that ends with its transaction still open (or failed) gives
+    the connection back rolled back: no scope, no role, no transaction."""
+    a, _ = two
+    async with store.pool.acquire() as con:
+        login = await con.fetchval("SELECT current_user")
+        pid = await con.fetchval("SELECT pg_backend_pid()")
+        await con.execute("BEGIN")
+        await pg._enter_scope(con, [a.id])
+        assert await con.fetchval("SELECT current_user") == TENANT_ROLE
+        if state == "failed":
+            with pytest.raises(asyncpg.PostgresError):
+                await con.execute("SELECT 1 / 0")
+    async with store.pool.acquire() as con:
+        assert await con.fetchval("SELECT pg_backend_pid()") == pid, "not the connection just returned"
+        assert not con.is_in_transaction()
         assert await con.fetchval("SELECT current_user") == login
         assert await con.fetchval("SELECT coalesce(current_setting('okwan.tenant_ids', true), '')") == ""
 

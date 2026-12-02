@@ -135,6 +135,21 @@ async def _enter_scope(con, tenant_ids: Iterable[str]) -> None:
     )
 
 
+async def _returned(con: asyncpg.Connection) -> None:
+    """What a connection needs on its way back to the pool: nothing more.
+
+    Before calling this, asyncpg's pool rolls back a transaction left open,
+    ending any scope and role it held. Its default reset would then send one
+    more statement every time (release advisory locks, close cursors,
+    unlisten, RESET ALL): a round trip to the database on every read, which
+    at the API's distance from the database is a fifth to a third of a
+    page's wait. This store leaves nothing for it to undo. The scope and
+    role are transaction-local (`_enter_scope`), every advisory lock is a
+    transaction lock, and nothing sets a session setting, listens or holds a
+    cursor. tests/test_tenant_rls.py keeps it so.
+    """
+
+
 class _Lost(Exception):
     """Raised inside a transaction to roll it back."""
 
@@ -190,7 +205,7 @@ class PostgresStore:
         self.file_checks: Callable[[], Collection[str]] = tuple
 
     async def connect(self, migrate: bool = True) -> PostgresStore:
-        self._pool = await asyncpg.create_pool(self._dsn, min_size=1, max_size=5)
+        self._pool = await asyncpg.create_pool(self._dsn, min_size=1, max_size=5, reset=_returned)
         if migrate:
             await self._migrate()
         await self._check_isolation()
