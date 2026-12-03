@@ -6,11 +6,15 @@ import { OUTCOME_LABEL, OUTCOME_MARK, type RunDigest, type SeenFinding, verdictO
 import type { MerchantLink } from "./sidebar";
 import { useDialog } from "./ui/dialog";
 import { IconSearch } from "./ui/icons";
+import { startTour } from "./tour";
 
-type Command = { id: string; group: string; label: string; hint?: string; href: string; keywords?: string };
+/** `run`: an action done here rather than a page to open. */
+type Command = { id: string; group: string; label: string; hint?: string; href: string; keywords?: string; run?: () => void };
 
 const PAGES: Command[] = [
   { id: "p-overview", group: "Pages", label: "Overview", href: "/overview", keywords: "home dashboard verdict" },
+  { id: "p-start", group: "Pages", label: "Get started", hint: "demo, sandbox, live", href: "/start", keywords: "help onboarding new tour sample demo sandbox test mode live questions faq" },
+  { id: "p-sample", group: "Pages", label: "Sample check", hint: "1-minute demo", href: "/sample", keywords: "demo example try made up" },
   { id: "p-findings", group: "Pages", label: "Findings", href: "/findings", keywords: "collected twice refunds issues" },
   { id: "p-open", group: "Pages", label: "Open items", href: "/exceptions", keywords: "exceptions open aged batches deposits not deposited queue" },
   { id: "p-twice", group: "Pages", label: "Findings: collected twice", href: "/findings?outcome=collected_twice", keywords: "double refund owed" },
@@ -26,6 +30,7 @@ const PAGES: Command[] = [
   { id: "p-usage", group: "Pages", label: "Plan & usage", href: "/settings?tab=plan", keywords: "billing meter requests quota" },
   { id: "p-security", group: "Pages", label: "How Okwan handles your data", href: "/settings?tab=security", keywords: "security read-only credentials vault encryption privacy" },
   { id: "a-add", group: "Actions", label: "Add a merchant", href: "/merchants?add=1", keywords: "new create" },
+  { id: "a-tour", group: "Actions", label: "Take the tour", hint: "1 minute", href: "/start", keywords: "help guide walkthrough lost onboarding", run: startTour },
 ];
 
 const GROUP_ORDER = ["Orders", "Pages", "Actions", "Integrations", "Merchants", "Merchant tabs"];
@@ -162,7 +167,8 @@ export function CommandPalette({ merchants, connectors, verdicts, findings }: {
   function go(c: Command | undefined) {
     if (!c) return;
     setOpen(false);
-    router.push(c.href);
+    if (c.run) c.run();
+    else router.push(c.href);
   }
 
   return (

@@ -1129,9 +1129,22 @@ row, a batch dated after the days read); only a clean match is shown as
 paid; a reference from a file is drawn apart, with what cannot be seen in
 it spelled out; and the tab is drawn from data and handed every word.
 
+The next step, `node scripts/tour-check.mjs`, uses the same API and
+dashboard for the tour and Get started (§9 2026-12-03). At each of the four
+widths it opens Overview's welcome card, walks every step of the tour from
+it and again from the menu, and fails if a step's card is not wholly on
+screen, covers what it lights, lights the wrong place (a sidebar row on a
+wide screen, the menu button on a phone, which the step must then name),
+or holds focus outside it; then the arrow keys, Escape, the welcome card
+staying gone after a reload, the tour from search and from Get started,
+and the page's three ways and questions. Once, at 1366px, it switches Test
+mode on from Get started and checks the welcome card and the tour say the
+page is in Test mode, and the banner takes it back. `SHOTS=1` saves a
+screenshot of every step in `tour-check/`.
+
 **When it fails:** the job's summary has a `layout-check` artifact with a
-full-page screenshot of each failing page, named by width and path, and
-the API and dashboard logs. Fix the page; never loosen the check to pass.
+full-page screenshot of each failing page, named by width and path (the
+tour check's in `tour-check/`), and the API and dashboard logs. Fix the page; never loosen the check to pass.
 Hidden text (screen-reader only, a closed *How this works*, clamped lines)
 is not counted, so a hit is something a person sees.
 
@@ -1145,6 +1158,9 @@ npm run build && OKWAN_API_URL=http://127.0.0.1:8000 npm start
 ```
 ```bash
 node scripts/layout-check.mjs
+```
+```bash
+node scripts/tour-check.mjs
 ```
 
 ## Owner decisions

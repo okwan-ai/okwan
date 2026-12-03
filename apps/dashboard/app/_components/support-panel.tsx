@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { SupportReply } from "../api/support/route";
+import { startTour } from "./tour";
 import { useDialog } from "./ui/dialog";
 import { IconClose, IconPaperPlane } from "./ui/icons";
 import { Rich } from "./ui/rich-text";
@@ -115,7 +117,7 @@ export function SupportPanel({ topBar }: { topBar?: ReactNode }) {
         >
           {topBar && <div className="hidden 2xl:block">{topBar}</div>}
           <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white shadow-xl 2xl:mt-[25px] 2xl:rounded-[30px] 2xl:border 2xl:border-white/90 2xl:bg-white/80 2xl:shadow-float 2xl:backdrop-blur-xl">
-            <header className="px-[21px] pt-7 pb-4">
+            <header data-tour="ask" className="px-[21px] pt-7 pb-4">
               <div className="flex items-start justify-between gap-3">
               <h2 id="support-title" className="text-[26px] leading-tight font-extrabold tracking-[-0.01em] 2xl:text-[30px]">Okwan Support</h2>
               <div className="-mt-1 -mr-2 flex shrink-0 items-center gap-1">
@@ -143,7 +145,7 @@ export function SupportPanel({ topBar }: { topBar?: ReactNode }) {
 
             <div className="flex-1 overflow-y-auto px-[21px] pb-5" aria-live="polite">
               {lines.length === 0 ? (
-                <Intro onPick={(s) => void send(s)} />
+                <Intro onPick={(s) => void send(s)} onTour={() => { close(); startTour(); }} />
               ) : (
                 <ol className="space-y-5">
                   {lines.map((line, i) => (
@@ -212,9 +214,23 @@ export function SupportPanel({ topBar }: { topBar?: ReactNode }) {
   );
 }
 
-function Intro({ onPick }: { onPick: (s: string) => void }) {
+function Intro({ onPick, onTour }: { onPick: (s: string) => void; onTour: () => void }) {
   return (
     <div>
+      <div className="mb-5 rounded-[16px] border border-line bg-white px-4 py-3">
+        <p className="text-[15px] font-semibold">New to Okwan?</p>
+        <p className="mt-0.5 text-[14px] leading-snug text-ink-soft">
+          A minute around the dashboard, or the three ways to use it: the sample check, Test mode and live.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-x-5">
+          <button type="button" onClick={onTour} className="inline-flex min-h-11 items-center text-[14px] font-semibold text-accent underline underline-offset-4">
+            Take the tour
+          </button>
+          <Link href="/start" className="inline-flex min-h-11 items-center text-[14px] font-semibold text-accent underline underline-offset-4">
+            Get started
+          </Link>
+        </div>
+      </div>
       <p className="text-[16px] leading-[1.4] text-ink 2xl:text-[17px]">
         Ask about your account. The assistant checks your plan, connections, runs and keys as you ask,
         and explains the fix.

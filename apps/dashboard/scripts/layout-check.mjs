@@ -26,7 +26,7 @@ mkdirSync(OUT, { recursive: true });
 const SIZES = [[1670, 941], [1366, 768], [1024, 768], [390, 844]];
 const SIGNED_OUT = ["/signup?mode=signin", "/signup", "/verify?token=layout-check", "/unsubscribe?token=layout-check"];
 const SIGNED_IN = [
-  "/overview", "/overview?days=all", "/sample", "/findings", "/exceptions", "/merchants", "/integrations", "/agents",
+  "/overview", "/overview?days=all", "/start", "/sample", "/findings", "/exceptions", "/merchants", "/integrations", "/agents",
   "/settings", "/settings?tab=plan", "/settings?tab=keys", "/settings?tab=webhooks", "/settings?tab=access",
   "/settings?tab=security", "/ops",
 ];

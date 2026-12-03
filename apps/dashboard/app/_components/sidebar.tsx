@@ -7,9 +7,10 @@ import { type RunDigest, type SeenFinding, verdictOf } from "@/lib/finding";
 import { CommandPalette, openPalette } from "./command-palette";
 import { openSupport } from "./support-panel";
 import { TestModeSwitch } from "./test-mode";
+import { startTour } from "./tour";
 import { useDialog } from "./ui/dialog";
 import type { Usage } from "@/lib/usage-shape";
-import { IconArrowRight, IconClose, IconGear, IconHelp, IconLock, IconMenu, IconSearch, IconSignOut, NavAgents, NavApi, NavFindings, NavHome, NavIntegrations, NavMerchants, NavOpen } from "./ui/icons";
+import { IconArrowRight, IconClose, IconGear, IconHelp, IconLock, IconMenu, IconSearch, IconSignOut, NavAgents, NavApi, NavFindings, NavHome, NavIntegrations, NavMerchants, NavOpen, NavStart } from "./ui/icons";
 import { planState } from "@/lib/usage-shape";
 import { OkwanLogo } from "./ui/mark";
 
@@ -68,11 +69,13 @@ export function Sidebar({ tenant, merchants, connectors, plan, apiBase, verdicts
 
   const nav = (
     <nav aria-label="Main" className="flex flex-col gap-[3px] text-[17px] 2xl:text-[19px]">
-      <Item href="/overview" path={path} icon={<NavHome />} first>Overview</Item>
+      <Item href="/overview" path={path} icon={<NavHome />} tour="nav-overview">Overview</Item>
+      <Item href="/start" path={path} icon={<NavStart />} tour="nav-start" first>Get started</Item>
       <Item
         href="/findings"
         path={path}
         icon={<NavFindings />}
+        tour="nav-findings"
         count={
           ok.length ? <Count n={openFindings} label="open findings" strong={openFindings > 0} />
             : failed ? <Count text="!" label="checks couldn't run" strong />
@@ -81,8 +84,8 @@ export function Sidebar({ tenant, merchants, connectors, plan, apiBase, verdicts
       >
         Findings
       </Item>
-      <Item href="/exceptions" path={path} icon={<NavOpen />}>Open items</Item>
-      <Item href="/merchants" path={path} icon={<NavMerchants />} count={<Count n={merchants.length} label="merchants" />}>
+      <Item href="/exceptions" path={path} icon={<NavOpen />} tour="nav-open">Open items</Item>
+      <Item href="/merchants" path={path} icon={<NavMerchants />} tour="nav-merchants" count={<Count n={merchants.length} label="merchants" />}>
         Merchants
       </Item>
       {current && (
@@ -98,8 +101,8 @@ export function Sidebar({ tenant, merchants, connectors, plan, apiBase, verdicts
       <p className="mt-6 mb-1 px-[13px] text-[14px] font-medium text-ink-soft 2xl:text-[15px]">Connect</p>
       {/* The glass narrows here (the waist of the drawing), so these rows do too. */}
       <div className="flex flex-col gap-[3px] min-[900px]:mr-5">
-        <Item href="/integrations" path={path} icon={<NavIntegrations />}>Integrations</Item>
-        <Item href="/agents" path={path} icon={<NavAgents />}>Agents</Item>
+        <Item href="/integrations" path={path} icon={<NavIntegrations />} tour="nav-integrations">Integrations</Item>
+        <Item href="/agents" path={path} icon={<NavAgents />} tour="nav-agents">Agents</Item>
         <a
           href={`${apiBase}/docs`}
           target="_blank"
@@ -126,6 +129,16 @@ export function Sidebar({ tenant, merchants, connectors, plan, apiBase, verdicts
       {/* Phones: the account menu lives here; wide screens have the top bar. */}
       <div className="space-y-1 text-sm min-[900px]:hidden">
         <TestModeSwitch on={testMode} />
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            startTour();
+          }}
+          className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm font-medium hover:bg-accent-soft"
+        >
+          Take the tour
+        </button>
         <Link
           href="/settings"
           aria-current={path === "/settings" ? "page" : undefined}
@@ -150,11 +163,13 @@ export function Sidebar({ tenant, merchants, connectors, plan, apiBase, verdicts
       <header className="sticky top-0 z-40 border-b border-line bg-white/85 backdrop-blur min-[900px]:hidden">
         <div className="flex items-center justify-between gap-1 px-3 py-1.5">
           <Logo />
+          {testMode && <ModeChip />}
           {current && <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{current.name}</span>}
           <div className="flex shrink-0 items-center">
             <button
               type="button"
               aria-label="Ask Okwan"
+              data-tour="ask"
               onClick={openSupport}
               className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-accent hover:bg-accent-soft"
             >
@@ -171,6 +186,7 @@ export function Sidebar({ tenant, merchants, connectors, plan, apiBase, verdicts
             <button
               ref={toggle}
               type="button"
+              data-tour="menu"
               aria-label={menuLabel}
               aria-expanded={open}
               aria-controls="mobile-nav"
@@ -206,7 +222,10 @@ export function Sidebar({ tenant, merchants, connectors, plan, apiBase, verdicts
       <aside className="sticky top-0 hidden h-screen w-[300px] shrink-0 min-[900px]:block 2xl:w-[316px]">
         <Glass />
         <div className="relative flex h-full flex-col overflow-y-auto pt-[60px] pr-[44px] pb-[76px] pl-10 [scrollbar-width:none] 2xl:pr-[46px] [@media(max-height:860px)]:pt-9 [@media(max-height:860px)]:pb-12">
-          <div className="mb-[44px] pl-[38px] [@media(max-height:860px)]:mb-7"><Logo /></div>
+          <div className="mb-[44px] pl-[38px] [@media(max-height:860px)]:mb-7">
+            <Logo />
+            {testMode && <div className="mt-2"><ModeChip /></div>}
+          </div>
           {nav}
           <div className="min-h-[88px] flex-1" />
           <div className="relative">
@@ -353,11 +372,21 @@ function Logo() {
   );
 }
 
-function Item({ href, path, icon, count, first = false, children }: {
+/** Says Test mode beside the logo, so the mode is never only in a bar
+ *  that has scrolled away. */
+function ModeChip() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full bg-signal px-2.5 py-0.5 text-xs font-bold text-ink">Test mode</span>
+  );
+}
+
+function Item({ href, path, icon, count, tour, first = false, children }: {
   href: string;
   path: string;
   icon: ReactNode;
   count?: ReactNode;
+  /** What the tour calls this row (app/_components/tour.tsx). */
+  tour?: string;
   /** The first row: a little air below it, as drawn. */
   first?: boolean;
   children: ReactNode;
@@ -369,6 +398,7 @@ function Item({ href, path, icon, count, first = false, children }: {
       // Looks active on a sub-page (/integrations/paypal) but names the page
       // only on its own URL; the sub-page's breadcrumb carries aria-current.
       aria-current={path === href ? "page" : undefined}
+      data-tour={tour}
       className={`flex min-h-[51px] items-center gap-5 rounded-full pr-1 pl-[22px] ${first ? "mb-[11px]" : ""} ${
         active
           ? "bg-pill font-bold text-white"

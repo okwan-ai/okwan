@@ -27,7 +27,7 @@ export default async function SamplePage() {
     <>
       <PageHeader
         title="Sample check"
-        description="A made-up store's week, checked the way your merchants' orders will be."
+        description="A one-minute demo: a made-up store's week, checked the way your merchants' orders will be."
       />
       {sample ? (
         <SampleCheck
@@ -37,6 +37,7 @@ export default async function SamplePage() {
           account={me.id}
           nextHref={next.href}
           nextLabel={next.label}
+          testMode={testing}
         />
       ) : (
         <EmptyState title="The sample didn't load">The Okwan API didn&apos;t answer. Try again in a moment.</EmptyState>

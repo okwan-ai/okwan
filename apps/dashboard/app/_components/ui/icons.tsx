@@ -92,6 +92,10 @@ export const NavIntegrations = () => (
 export const NavAgents = () => (
   <svg {...nav}><rect x="4.4" y="8" width="15.2" height="11.6" rx="3.2" /><path d="M12 4.8V8" /><circle cx="12" cy="3.6" r="1.2" /><path d="M9.4 13h.01M14.6 13h.01" strokeWidth={2.8} /><path d="M10 16.4h4" /><path d="M2.4 12.4v2.8M21.6 12.4v2.8" /></svg>
 );
+/* Get started: a compass, the way in. */
+export const NavStart = () => (
+  <svg {...nav}><circle cx="12" cy="12" r="8.6" /><path d="m15.4 8.6-2.1 4.7-4.7 2.1 2.1-4.7Z" /></svg>
+);
 export const NavApi = () => (
   <svg {...nav}><path d="m8.4 7-5 5 5 5" /><path d="m15.6 7 5 5-5 5" /><path d="m13.6 4.6-3.2 14.8" /></svg>
 );

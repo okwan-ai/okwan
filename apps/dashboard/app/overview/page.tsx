@@ -15,6 +15,7 @@ import { MerchantList } from "../_components/merchants-table";
 import { SAMPLE_STEP } from "@/lib/sample-step";
 import { SetupChecklist, type Step } from "../_components/setup-checklist";
 import { VerdictCard } from "../_components/verdict-card";
+import { Welcome } from "../_components/welcome";
 import { Card, CardBody } from "../_components/ui/card";
 import { OutcomeSpectrum } from "../_components/ui/outcome-spectrum";
 import { IconArrowRight, IconClock } from "../_components/ui/icons";
@@ -30,7 +31,7 @@ const ATTENTION_LIMIT = 6;
 const DAY = 86_400_000;
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<{ days?: string }> }) {
-  const me = await requireTenant();
+  const [me, testing] = await Promise.all([requireTenant(), testMode()]);
   // The last seven days unless the URL says otherwise, as drawn.
   const raw = (await searchParams).days ?? "7";
   const days = (RANGES.map((r) => r.value) as readonly string[]).includes(raw) ? raw : "7";
@@ -41,6 +42,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         description="Your merchants' latest results, however each check was run."
         actions={<RangeSelect value={days} />}
       />
+      <Welcome account={me.id} testMode={testing} />
       <Suspense fallback={<OverviewSkeleton />}>
         <OverviewBody account={me.id} days={days} />
       </Suspense>
