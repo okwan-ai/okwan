@@ -47,7 +47,8 @@ export default async function MerchantLayout({
   }
   // Display only: a grandchild is not in the direct list, so it shows its id.
   const name = tree?.children.find((c) => c.id === id)?.name || id;
-  const rails = railState(catalog.data, stored.data.configured);
+  // In Test mode the check reads the sample store: ready, with nothing connected.
+  const rails = { ...railState(catalog.data, stored.data.configured), sample: testing };
   // The newest stored run for this merchant: a read, never a run.
   const last = latest?.[id] ?? null;
   const initial = last && last.status === "ok" && last.summary
@@ -76,8 +77,10 @@ export default async function MerchantLayout({
               <code className="font-mono text-xs">{id}</code>
               <CopyButton value={id} label="Copy merchant id" />
             </span>
-            {/* In Test mode nothing connects: no rails to show or offer. */}
-            {!testing && (
+            {/* In Test mode nothing connects: the check reads the sample store. */}
+            {testing ? (
+              <span>Shopify, PayPal and Stripe: a sample store</span>
+            ) : (
               <RailStrip ready={rails.ready} partial={rails.partial} size="md" labels connectBase={`/merchants/${encodeURIComponent(id)}`} tenantKey={id} />
             )}
             {!last ? (
@@ -89,8 +92,8 @@ export default async function MerchantLayout({
             )}
           </>
         }
-        // The across-rails check reads rails; in Test mode the Files tab runs its check.
-        actions={testing ? undefined : <Suspense><RunButton /></Suspense>}
+        // In Test mode the check reads the sample store, so it runs here too.
+        actions={<Suspense><RunButton /></Suspense>}
       />
       <PlanStrip usage={usage} />
       <Suspense>

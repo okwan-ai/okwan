@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { api, session, tenantTree, type Tenant } from "./api";
+import { api, session, tenantTree, testMode, type Tenant } from "./api";
 
 export type Connector = {
   name: string;
@@ -27,6 +27,11 @@ export type MerchantRails = {
   partial: string[];
   /** False when the credentials listing failed for this merchant. */
   known: boolean;
+  /** Test mode: the check reads a sample store in place of Shopify, PayPal
+   *  and Stripe (okwan_recon.sample, for every sandbox tenant), so it is
+   *  ready with nothing connected. `ready` still says what is connected:
+   *  nothing, in a sandbox. */
+  sample?: boolean;
 };
 
 /** The connector catalog. Public and unmetered; one call per render. */
@@ -59,12 +64,12 @@ export function railState(catalog: Connector[], fields: Record<string, string[]>
 /** The signed-in tenant's children, each with its configured connectors.
  * Null when the API does not answer. Cached per render. */
 export const merchantsWithRails = cache(async (): Promise<MerchantRails[] | null> => {
-  const [tree, catalog] = await Promise.all([tenantTree(), connectors()]);
+  const [tree, catalog, testing] = await Promise.all([tenantTree(), connectors(), testMode()]);
   if (!tree || !catalog.ok) return null;
   return Promise.all(
     tree.children.map(async (tenant) => {
       const s = await configured(tenant.id);
-      return { tenant, ...railState(catalog.data, s.ok ? s.data.configured : {}), known: s.ok };
+      return { tenant, ...railState(catalog.data, s.ok ? s.data.configured : {}), known: s.ok, sample: testing };
     }),
   );
 });

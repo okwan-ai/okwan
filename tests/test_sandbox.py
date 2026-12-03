@@ -18,6 +18,7 @@ What must hold:
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -39,6 +40,7 @@ from okwan_vault import (
     EnvMasterKey,
     MemoryStore,
     PostgresStore,
+    SandboxFull,
     SandboxRefused,
     apikey,
     new_key,
@@ -309,6 +311,170 @@ async def test_the_sandbox_holds_no_rail_credential(world):
     assert await w.store.credentials_for(w.shop.id, "stripe", ("secret_key",)) == {"secret_key": "sk_test_live_shop"}
 
 
+# ── Test mode's sample store: Shopify, PayPal and Stripe as a week ──────
+# A customer tries every check, table and tool in the sandbox without a key:
+# its Shopify, PayPal and Stripe are a sample store's week (okwan_recon.sample),
+# read in place of the rails, never by calling them.
+
+SAMPLE_COUNTS = ("orders", "collected", "collected_twice", "split_tender", "uncollected")
+
+
+async def _sample_merchant(w):
+    await _sandbox(w)
+    key = (await _test_key(w))["secret"]
+    r = await w.client.post("/v1/tenants", headers=_auth(key), json={"name": "Sample Café"})
+    assert r.status_code == 201, r.text
+    return key, r.json()
+
+
+async def test_a_sandbox_merchant_runs_the_check_on_the_sample_week(world):
+    w = world
+    key, merchant = await _sample_merchant(w)
+    r = await w.client.post(f"/v1/tenants/{merchant['id']}/reconciliations/across/rails", headers=_auth(key))
+    assert r.status_code == 200, r.text
+    got = r.json()["summary"]
+    assert tuple(got[k] for k in SAMPLE_COUNTS) == (8, 4, 2, 1, 1)
+    # What it found is the sandbox's open items, as a live run's would be.
+    found = {i["order_ref"] for i in await _open(w, key) if i["merchant_id"] == merchant["id"]}
+    assert {"#2043", "#2047", "#2046"} <= found, found
+
+
+async def test_a_test_key_reads_the_sample_week_over_rest_and_sql(world):
+    w = world
+    key, _ = await _sample_merchant(w)
+    r = await w.client.get("/v1/reconciliations/across/rails", headers=_auth(key))
+    assert r.status_code == 200, r.text
+    assert r.json()["summary"]["collected_twice"] == 2
+    r = await w.client.post("/v1/query", headers=_auth(key), json={
+        "sql": "SELECT count(*) AS n FROM shopify.orders"})
+    assert r.status_code == 200, r.text
+    assert r.json()["rows"] == [[8]] or r.json()["rows"] == [{"n": 8}], r.json()
+
+
+async def test_the_sample_week_never_calls_a_rail(world, monkeypatch):
+    """Even with a credential planted past every route, a sandbox reads the
+    week: Shopify, PayPal and Stripe are never asked."""
+    from okwan_recon import fetch
+
+    w = world
+    key, merchant = await _sample_merchant(w)
+    await _plant(w, merchant["id"])
+    real = fetch.get_connector
+    asked: list[str] = []
+
+    def watched(name):
+        asked.append(name)
+        return real(name)
+
+    monkeypatch.setattr(fetch, "get_connector", watched)
+    r = await w.client.post(f"/v1/tenants/{merchant['id']}/reconciliations/across/rails", headers=_auth(key))
+    assert r.status_code == 200, r.text
+    assert not {"shopify", "paypal", "stripe"} & set(asked), asked
+
+
+async def test_a_live_merchant_never_reads_the_sample(world):
+    """The week is the sandbox's: a live merchant with nothing connected
+    still has nothing to check, and one with a key reads its own rails."""
+    w = world
+    r = await w.client.post(f"/v1/tenants/{w.shop.id}/reconciliations/across/rails", headers=_auth(w.admin))
+    assert r.status_code == 401, r.text
+    assert "summary" not in r.json()
+
+
+async def test_the_sample_is_only_shopify_paypal_and_stripe(world):
+    """A check that reads any other system finds no credential in the
+    sandbox, as before; its uploaded files still read as files."""
+    w = world
+    key, merchant = await _sample_merchant(w)
+    r = await w.client.post(f"/v1/tenants/{merchant['id']}/reconciliations/square_payments_payouts", headers=_auth(key))
+    assert r.status_code == 401, r.text
+    assert (await _check(w, key, merchant["id"]))["summary"]
+
+
+async def test_a_sandbox_starts_with_the_sample_store_ready_to_check(world):
+    """Test mode has a merchant from its first minute: the sample store,
+    with the sample week in its files and its Shopify, PayPal and Stripe."""
+    w = world
+    await _sandbox(w)
+    key = (await _test_key(w))["secret"]
+    children = (await w.client.get("/v1/tenants", headers=_auth(key))).json()["children"]
+    assert [c["name"] for c in children] == [sandbox.SAMPLE_MERCHANT]
+    store_id = children[0]["id"]
+    r = await w.client.post(f"/v1/tenants/{store_id}/reconciliations/across/rails", headers=_auth(key))
+    assert r.status_code == 200, r.text
+    assert tuple(r.json()["summary"][k] for k in SAMPLE_COUNTS) == (8, 4, 2, 1, 1)
+    assert (await _check(w, key, store_id))["summary"]
+    # The live account has gained no merchant.
+    live = (await w.client.get("/v1/tenants", headers=_auth(w.admin))).json()["children"]
+    assert sandbox.SAMPLE_MERCHANT not in {c["name"] for c in live}
+
+
+async def test_the_sample_store_comes_back_only_to_an_empty_sandbox(world):
+    w = world
+    made = await _sandbox(w)
+    key = (await _test_key(w))["secret"]
+
+    def names():
+        return w.client.get("/v1/tenants", headers=_auth(key))
+
+    # A sandbox made before it started with one (no route deletes a merchant).
+    first = (await names()).json()["children"][0]["id"]
+    await w.store.delete_tenant(first)
+    assert (await names()).json()["children"] == []
+    # Asked for again (Test mode switched on): an empty sandbox gets it back.
+    assert (await _sandbox(w))["id"] == made["id"]
+    again = (await names()).json()["children"]
+    assert [c["name"] for c in again] == [sandbox.SAMPLE_MERCHANT] and again[0]["id"] != first
+    # One with a merchant of its own is left as it is.
+    mine = (await w.client.post("/v1/tenants", headers=_auth(key), json={"name": "Mine"})).json()
+    await w.store.delete_tenant(again[0]["id"])
+    await _sandbox(w)
+    assert [c["id"] for c in (await names()).json()["children"]] == [mine["id"]]
+
+
+async def test_many_asking_for_an_empty_sandbox_at_once_make_one_sample_store(world):
+    w = world
+    await _sandbox(w)
+    key = (await _test_key(w))["secret"]
+    first = (await w.client.get("/v1/tenants", headers=_auth(key))).json()["children"][0]["id"]
+    await w.store.delete_tenant(first)
+    rs = await asyncio.gather(*(w.client.post("/v1/sandbox", headers=_auth(w.admin)) for _ in range(6)))
+    assert {r.status_code for r in rs} == {200}
+    children = (await w.client.get("/v1/tenants", headers=_auth(key))).json()["children"]
+    assert [c["name"] for c in children] == [sandbox.SAMPLE_MERCHANT]
+
+
+async def test_the_store_makes_a_sandbox_merchant_only_within_its_rules(world):
+    """create_in_sandbox, which every merchant made in a sandbox goes
+    through: only in a sandbox, never past its size, and with
+    `only_if_empty` only under a parent with nothing under it. Merchants
+    made at once are counted one after the other."""
+    w = world
+    made = await _sandbox(w)
+    store = w.store
+    with pytest.raises(SandboxRefused):
+        await store.create_in_sandbox("Live", w.acme.id, max_tenants=99)
+    with pytest.raises(SandboxRefused):
+        await store.create_in_sandbox("Live", w.shop.id, max_tenants=99)
+    with pytest.raises(KeyError):
+        await store.create_in_sandbox("Nowhere", "ten_0000000000000000", max_tenants=99)
+    first = (await store.children_of(made["id"]))[0]
+    assert await store.create_in_sandbox("Again", made["id"], max_tenants=99, only_if_empty=True) is None
+    # Under a merchant: in the sandbox, counted against the whole of it.
+    held = len(await store.subtree(made["id"], 8))
+    under = await store.create_in_sandbox("Under", first.id, max_tenants=held + 1)
+    assert (under.parent_id, under.sandbox, under.sandbox_of) == (first.id, True, None)
+    assert under.api_version == made["api_version"]
+    with pytest.raises(SandboxFull):
+        await store.create_in_sandbox("One more", made["id"], max_tenants=held + 1)
+    rs = await asyncio.gather(*(store.create_in_sandbox(f"At once {i}", made["id"], max_tenants=held + 5)
+                                for i in range(12)), return_exceptions=True)
+    assert sum(not isinstance(r, BaseException) for r in rs) == 4, rs
+    assert all(isinstance(r, SandboxFull) for r in rs if isinstance(r, BaseException)), rs
+    assert len(await store.subtree(made["id"], 8)) == held + 5
+    assert all(t.sandbox for t in await store.subtree(made["id"], 8))
+
+
 async def _plant(w, tenant_id):
     if isinstance(w.store, MemoryStore):
         sandboxed = w.store._tenants[tenant_id]
@@ -318,10 +484,12 @@ async def _plant(w, tenant_id):
         await w.store.put_credential(tenant_id, "stripe", "secret_key", "sk_test_planted")
         w.store._tenants[tenant_id] = sandboxed
     else:
+        # The sandbox itself names its account; a merchant in it names none.
+        was = await w.store.pool.fetchval("SELECT sandbox_of FROM tenants WHERE id = $1", tenant_id)
         await w.store.pool.execute("UPDATE tenants SET sandbox = false, sandbox_of = NULL WHERE id = $1", tenant_id)
         await w.store.put_credential(tenant_id, "stripe", "secret_key", "sk_test_planted")
         await w.store.pool.execute("UPDATE tenants SET sandbox = true, sandbox_of = $2 WHERE id = $1",
-                                   tenant_id, w.acme.id)
+                                   tenant_id, was)
 
 
 async def test_the_sandbox_counts_against_its_own_allowance(world):

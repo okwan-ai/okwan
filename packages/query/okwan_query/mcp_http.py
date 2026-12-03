@@ -74,7 +74,7 @@ async def _caller(ctx: Context):
 
     from okwan_vault import resolver_for
 
-    return tenant, await resolver_for(store, tenant.id)
+    return tenant, await resolver_for(store, tenant.id, sample=tenant.sandbox)
 
 
 async def _key_tenant(ctx: Context):

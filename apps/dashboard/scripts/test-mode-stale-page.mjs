@@ -141,9 +141,15 @@ check(conn.status === 200 && conn.html.includes("on your live account") && !conn
 const shopify = await page("/integrations/shopify");
 check(shopify.status === 200 && shopify.html.includes("Shopify connects on your live account") && !shopify.html.includes("connect=shopify"),
   "in Test mode a connector's page offers no Connect and says where it connects");
+// A sandbox merchant reads a sample store (okwan_recon.sample): its check is
+// ready with nothing connected, so it opens on Findings with Run check, and
+// running it from its page finds the sample week (two orders collected twice).
 const home = await page(`/merchants/${made.data.id}`);
-check(home.status === 200 && home.html.includes("sample-processor-batches.csv"),
-  "in Test mode a merchant opens on its sample files");
+check(home.status === 200 && home.html.includes("Run check") && home.html.includes("a sample store"),
+  "in Test mode a merchant opens on its Findings, ready to check the sample store");
+const ran = await post(`/api/merchants/${made.data.id}/across/rails`, {}, { shown: "test" });
+check(ran.status === 200 && ran.data.summary?.collected_twice === 2 && ran.data.summary?.orders === 8,
+  `in Test mode the merchant's check runs on the sample store (${ran.status}: ${JSON.stringify(ran.data.summary ?? ran.data)})`);
 
 // Tab A: Settings, shown in Test mode.
 const a = await page("/settings?tab=keys");

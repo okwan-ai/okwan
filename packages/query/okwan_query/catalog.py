@@ -192,6 +192,13 @@ def missing_credentials(
                     missing.append(name)
         return tuple(missing)
     name = "postgres" if table.connector == "rail" else table.connector
+    if getattr(resolve, "sample", False):
+        # A sandbox reads these as the sample store's week (fetch_side):
+        # nothing to supply.
+        from okwan_recon import sample
+
+        if name in sample.CONNECTORS:
+            return ()
     try:
         connector = get_connector(name)
     except KeyError:

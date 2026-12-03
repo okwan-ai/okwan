@@ -500,5 +500,9 @@ class SandboxRefused(ValueError):
     key of the other kind."""
 
 
+class SandboxFull(Exception):
+    """The sandbox already holds as many tenants as it may; nothing was made."""
+
+
 class EndpointsFull(Exception):
     """The account already has WEBHOOK_ENDPOINTS_MAX addresses."""

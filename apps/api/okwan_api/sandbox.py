@@ -9,6 +9,10 @@ checks, open items, decisions and webhooks included.
 
 - **Keys.** A sandbox's keys start `okw_test_`; the tenant decides, never
   the caller (okwan_vault.apikey).
+- **A merchant to try.** A sandbox starts with one merchant, the sample
+  store (SAMPLE_MERCHANT), and gets it again whenever it is asked for
+  (`POST /v1/sandbox`, which Test mode's switch sends) with no merchant
+  left: nothing to add or connect before the first check.
 - **Data.** The sandbox and every merchant made in it start with the
   sample café's week (docs/samples/imports): its processor's batch report
   and its bank statement, imported as files, so the batches-against-
@@ -16,10 +20,16 @@ checks, open items, decisions and webhooks included.
   call. The week is moved forward by whole weeks to end within the last
   seven days, so it stays inside the check's 120 days and keeps its
   weekdays.
-- **No rails.** A sandbox holds no rail credential: saving one, or
-  connecting Gusto, is refused, and the store reads every credential of a
-  sandbox as empty whatever is stored. Connecting rails' own test modes
-  is the next step.
+- **No rails; a sample store instead.** A sandbox holds no rail
+  credential: saving one, or connecting Gusto or Shopify, is refused, and
+  the store reads every credential of a sandbox as empty whatever is
+  stored. Its Shopify, PayPal and Stripe are a sample store's week
+  (okwan_recon.sample), read in place of the rails and never by calling
+  them, for every tenant in it: its resolver is marked `sample`
+  (okwan_vault.resolver_for), so the across-rails check, its pairs, the
+  SQL tables, REST and the hosted MCP all answer from it. A customer tries
+  every check, open item, key and agent there without a key. Connecting
+  rails' own test modes is a later step.
 - **Its own allowance.** Requests in the sandbox count against the
   sandbox, which is on the free plan, never against the live account's.
 - **Its own limits.** At most SANDBOX_TENANTS_MAX tenants in it; merchants
@@ -57,7 +67,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from okwan_files import Mapping, prepare
-from okwan_vault import ADMIN, READ, DuplicateImport, SandboxRefused
+from okwan_vault import ADMIN, READ, DuplicateImport, SandboxFull, SandboxRefused, Tenant
 from okwan_vault.authz import ancestors
 from pydantic import BaseModel, Field
 
@@ -77,6 +87,16 @@ SWEEP_SECONDS = 3600
 logger = logging.getLogger("okwan.sandbox")
 #: One refresh of a tenant at a time in this process.
 _refreshing: dict[str, asyncio.Lock] = {}
+#: One sandbox's sample store asked for at a time in this process, so asks
+#: at once wait here rather than at the database. What holds the rule, on
+#: every instance, is the store's lock on the sandbox (create_in_sandbox).
+_furnishing: dict[str, asyncio.Lock] = {}
+
+#: The merchant every sandbox starts with, named as the sample check names
+#: its store: its Shopify, PayPal and Stripe are the sample week
+#: (okwan_recon.sample) and its files the sample café's, so Test mode has a
+#: merchant to check from its first minute, with nothing to add or connect.
+SAMPLE_MERCHANT = "Sample store"
 
 #: The sample week as docs/samples/imports holds it (tests/test_sandbox.py
 #: keeps the two the same): the processor's batch report and the bank's
@@ -213,17 +233,22 @@ async def live_account(store, tenant) -> str:
 
 async def making_in(request: Request, actor) -> None:
     """Before a merchant or a key is made in a sandbox, on whichever route:
-    its account's hourly limit, and for a merchant the sandbox's size."""
+    its account's hourly limit."""
     store = get_store()
     enforce(request, (SANDBOX_CHANGE, await live_account(store, actor)))
 
 
-async def room_for_one(actor) -> None:
-    store = get_store()
-    chain = [actor.id, *await ancestors(store, actor.id)]
-    if len(await store.subtree(chain[-1], 8)) >= SANDBOX_TENANTS_MAX:
+async def merchant_in(name: str, parent_id: str) -> Tenant:
+    """A merchant made in a sandbox, with the sample week. The sandbox's
+    size is counted and the merchant written under the sandbox's lock in the
+    store, so merchants sent at once never take it past its size."""
+    try:
+        made = await get_store().create_in_sandbox(name, parent_id, max_tenants=SANDBOX_TENANTS_MAX)
+    except SandboxFull:
         raise HTTPException(409, f"the sandbox holds at most {SANDBOX_TENANTS_MAX} tenants: it is for trying "
-                                 "an integration, not for keeping merchants")
+                                 "an integration, not for keeping merchants") from None
+    await seeded(made.id)
+    return made
 
 
 async def seeded(tenant_id: str) -> None:
@@ -234,6 +259,20 @@ async def seeded(tenant_id: str) -> None:
     except BaseException:
         await get_store().delete_tenant(tenant_id)
         raise
+
+
+async def furnished(sandbox_id: str) -> None:
+    """A sandbox with no merchant gets the sample store, seeded like any
+    merchant made in it. One that has a merchant, its own or this one, is
+    left as it is: the sample store comes back only to an empty sandbox.
+    "No merchant" is read under the same lock in the store as every merchant
+    made in the sandbox is written, so a merchant made at the same moment on
+    another route, or a second instance's ask, is always seen."""
+    async with _furnishing.setdefault(sandbox_id, asyncio.Lock()):
+        merchant = await get_store().create_in_sandbox(
+            SAMPLE_MERCHANT, sandbox_id, max_tenants=SANDBOX_TENANTS_MAX, only_if_empty=True)
+        if merchant is not None:
+            await seeded(merchant.id)
 
 
 def _out(t) -> dict[str, Any]:
@@ -272,6 +311,8 @@ def build_router() -> APIRouter:
             # A week missing, half made or old is put back, in every tenant of it.
             for t in await store.subtree(made.id, 8):
                 await refresh(t.id)
+        # Made, or found empty: the sample store, so there is a merchant to try.
+        await furnished(made.id)
         response.status_code = 201 if new else 200
         return _out(made)
 

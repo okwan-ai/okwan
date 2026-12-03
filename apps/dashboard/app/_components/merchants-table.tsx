@@ -22,6 +22,8 @@ export type MerchantRow = {
   ready: string[];
   partial: string[];
   known: boolean;
+  /** Test mode: the check reads a sample store, with nothing connected. */
+  sample?: boolean;
   /** skipped: not every system a check reads is connected (or unknown). */
   state: "skipped" | "none" | "ok" | "failed";
   /** The newest saved check; null when there is none. */
@@ -96,7 +98,7 @@ function SystemCell({ r, name }: { r: MerchantRow; name: string }) {
     return (
       <span className="inline-flex min-h-11 items-center">
         <BrandMark name={name} label={label} size={24} tile muted />
-        <span className="sr-only">{label} not connected: the sandbox reads sample files</span>
+        <span className="sr-only">{label} not connected: in Test mode the check reads a sample store</span>
       </span>
     );
   }

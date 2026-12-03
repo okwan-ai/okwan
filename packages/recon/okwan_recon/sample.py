@@ -82,15 +82,34 @@ def rows(now: datetime | None = None) -> dict[str, list[Row]]:
     return {"shopify": orders, "paypal": paypal, "stripe": stripe}
 
 
+#: The systems a sandbox reads as this week (fetch_side, for a resolver
+#: marked `sample`: an account's sandbox), and the one list of each it holds:
+#: the lists the check reads. Any other list of theirs is empty in a sandbox.
+CONNECTORS = frozenset({"shopify", "paypal", "stripe"})
+READS = frozenset(
+    (ref.connector, ref.resource, ref.operation)
+    for member in declarations.rails.members()
+    for ref in (member.left, member.right)
+)
+
+
+def side(ref, max_records: int, overrides: dict[str, Any] | None = None,
+         now: datetime | None = None) -> tuple[list[Row], Coverage]:
+    """One system's side of the week, in place of reading it: the week's
+    rows for a list the check reads, none for any other. Never a call to a
+    rail. Bounded like a read: at most `max_records`."""
+    kept = rows(now)[ref.connector] if (ref.connector, ref.resource, ref.operation) in READS else []
+    return kept[:max_records], Coverage(
+        source=ref.qualified, records=min(len(kept), max_records), cap=max_records,
+        truncated=len(kept) > max_records,
+        span_start=(overrides or {}).get("start_date"), span_end=(overrides or {}).get("end_date"),
+    )
+
+
 async def run(now: datetime | None = None) -> AcrossResult:
     """The sample week through the real fold. `now` fixes the week for tests."""
-    week = rows(now)
 
     async def read(ref, resolver, cap, overrides):
-        side = week[ref.connector]
-        return side, Coverage(
-            source=ref.qualified, records=len(side), cap=cap, truncated=False,
-            span_start=(overrides or {}).get("start_date"), span_end=(overrides or {}).get("end_date"),
-        )
+        return side(ref, cap, overrides, now)
 
     return await run_across(declarations.rails, _no_credentials, fetch=read)

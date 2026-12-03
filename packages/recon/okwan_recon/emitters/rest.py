@@ -40,7 +40,7 @@ async def vault_resolver(tenant):
     from okwan_api.auth import get_store
     from okwan_vault import resolver_for
 
-    return await resolver_for(get_store(), tenant.id)
+    return await resolver_for(get_store(), tenant.id, sample=tenant.sandbox)
 
 
 async def mapped[T](awaitable: Awaitable[T]) -> T:

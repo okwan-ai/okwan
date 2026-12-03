@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from okwan_core import get as get_connector
+from okwan_recon import sample
 from okwan_recon.registry import all_reconciliations
 
 from .auth import get_store
@@ -37,10 +38,15 @@ async def recon_status(tenant, resolver) -> dict[str, dict[str, Any]]:
         sources: list[dict[str, Any]] = []
         missing: list[str] = []
         for ref in (spec.left, spec.right):
-            connector = get_connector(ref.connector)
-            fields = connector.auth.required_fields
-            creds = resolver(ref.connector, fields)
-            gaps = [f"{ref.connector}.{f}" for f in fields if not creds.get(f)]
+            if getattr(resolver, "sample", False) and ref.connector in sample.CONNECTORS:
+                # A sandbox reads these as the sample store's week (fetch_side),
+                # so nothing is missing: it runs, and the listing says so.
+                gaps: list[str] = []
+            else:
+                connector = get_connector(ref.connector)
+                fields = connector.auth.required_fields
+                creds = resolver(ref.connector, fields)
+                gaps = [f"{ref.connector}.{f}" for f in fields if not creds.get(f)]
             missing += [g for g in gaps if g not in missing]
             entry: dict[str, Any] = {"source": f"{ref.connector}.{ref.resource}",
                                      "configured": not gaps, "missing_credentials": gaps}

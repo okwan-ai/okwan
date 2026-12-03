@@ -99,8 +99,8 @@ BREAKS = [
           "credentials_for(tenant.id, connector_name, fields)",
           "credentials_for(tenant.parent_id or tenant.id, connector_name, fields)"),)),
     Break("the hosted MCP reads the parent's vault", "caught", ((MCP,
-          "return tenant, await resolver_for(store, tenant.id)",
-          "return tenant, await resolver_for(store, tenant.parent_id or tenant.id)"),)),
+          "return tenant, await resolver_for(store, tenant.id, sample=tenant.sandbox)",
+          "return tenant, await resolver_for(store, tenant.parent_id or tenant.id, sample=tenant.sandbox)"),)),
     Break("credentials cached per process, not per tenant", "caught", ((STORE,
           "for connector, creds in (await store.credentials_many(tenant_id, wanted)).items()",
           ("for connector, creds in resolver_for.__dict__.setdefault("

@@ -327,4 +327,4 @@ async def meter(tenant: Tenant, surface: str, target: str | None = None) -> None
 
 def credentials_for(tenant: Tenant):
     """Synchronous resolver, for the in-memory store only."""
-    return resolver_for(get_store(), tenant.id)
+    return resolver_for(get_store(), tenant.id, sample=tenant.sandbox)

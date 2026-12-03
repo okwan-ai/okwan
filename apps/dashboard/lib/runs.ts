@@ -157,6 +157,7 @@ export function toMerchantRow(r: MerchantRun): MerchantRow {
     ready: m.ready,
     partial: m.partial,
     known: m.known,
+    sample: m.sample,
     state: r.state,
     digest: digest(r),
     ...(r.state === "failed" ? { detail: `${r.status ? `${r.status} · ` : ""}${r.detail}` } : {}),
