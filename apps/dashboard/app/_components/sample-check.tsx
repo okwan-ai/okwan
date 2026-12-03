@@ -22,11 +22,13 @@ import { OutcomeSpectrum } from "./ui/outcome-spectrum";
  *
  * Seeing it ticks the first setup step (kept in this browser).
  */
-export function SampleCheck({ finding: f, store, apiBase, account, nextHref, nextLabel }: {
+export function SampleCheck({ finding: f, store, apiBase, account, nextHref, nextLabel, testMode = false }: {
   finding: Finding;
   store: string;
   apiBase: string;
   account: string;
+  /** Shown in Test mode: the way on is the sandbox's own merchant, not a connection. */
+  testMode?: boolean;
   /** The account's own next step: add a merchant, or open one it has. */
   nextHref: string;
   nextLabel: string;
@@ -84,12 +86,27 @@ export function SampleCheck({ finding: f, store, apiBase, account, nextHref, nex
         <Card>
           <CardHeader title="Now your own" as="h2" />
           <CardBody className="space-y-3 text-sm">
-            <ol className="list-decimal space-y-1.5 pl-5">
-              <li>Add a merchant.</li>
-              <li>Connect its Shopify, PayPal and Stripe. Okwan only reads them.</li>
-              <li>Run its check. You get this page for its real orders.</li>
-            </ol>
+            {testMode ? (
+              <ol className="list-decimal space-y-1.5 pl-5">
+                <li>Open a merchant in your sandbox. It reads made-up data, so there is nothing to connect.</li>
+                <li>Run its check, then decide its open items.</li>
+                <li>Make a test key and connect an agent, as you would live.</li>
+              </ol>
+            ) : (
+              <ol className="list-decimal space-y-1.5 pl-5">
+                <li>Add a merchant.</li>
+                <li>Connect its Shopify, PayPal and Stripe. Okwan only reads them.</li>
+                <li>Run its check. You get this page for its real orders.</li>
+              </ol>
+            )}
             <Link href={nextHref} className={buttonClass("primary", "w-full justify-center")}>{nextLabel}</Link>
+            {!testMode && (
+              <p className="border-t border-line pt-3 text-ink-soft">
+                Rather try it yourself first? Test mode is your own sandbox with made-up data in it: run checks, decide
+                items and make test keys, with nothing live.{" "}
+                <Link href="/start#test-mode" className="font-medium text-accent underline underline-offset-4">How Test mode works</Link>
+              </p>
+            )}
           </CardBody>
         </Card>
       </div>

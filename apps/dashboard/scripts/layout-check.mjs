@@ -26,7 +26,7 @@ mkdirSync(OUT, { recursive: true });
 const SIZES = [[1670, 941], [1366, 768], [1024, 768], [390, 844]];
 const SIGNED_OUT = ["/signup?mode=signin", "/signup", "/verify?token=layout-check", "/unsubscribe?token=layout-check"];
 const SIGNED_IN = [
-  "/overview", "/overview?days=all", "/sample", "/findings", "/exceptions", "/merchants", "/integrations", "/agents",
+  "/overview", "/overview?days=all", "/start", "/sample", "/findings", "/exceptions", "/merchants", "/integrations", "/agents",
   "/settings", "/settings?tab=plan", "/settings?tab=keys", "/settings?tab=webhooks", "/settings?tab=access",
   "/settings?tab=security", "/ops",
 ];
@@ -761,6 +761,12 @@ try {
   await lp.fill("input[name=password]", PASSWORD);
   await lp.locator("form button[type=submit]").click();
   await lp.waitForURL(/\/overview/, { timeout: 20000 });
+  // The first sign-in opens the tour by itself (scripts/tour-check.mjs checks
+  // it). Put it aside here, so the browser keeps that it was seen and every
+  // page below is looked at as it is drawn, not under the tour.
+  const skip = lp.getByRole("dialog").getByRole("button", { name: "Skip the tour" });
+  if (await skip.waitFor({ timeout: 10000 }).then(() => true, () => false)) await skip.click();
+  else problems.push("sign-in: the tour did not open by itself on the first sign-in");
   const session = await login.storageState();
 
   // The detail pages a workspace has: its first merchant, its first connector.

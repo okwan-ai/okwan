@@ -12,6 +12,7 @@ import { NavProgress } from "./_components/nav-progress";
 import { SupportPanel } from "./_components/support-panel";
 import { ModeStamp, TestModeBanner, TestModeProvider } from "./_components/test-mode";
 import { TopBar } from "./_components/top-bar";
+import { Tour } from "./_components/tour";
 import { OkwanLogo } from "./_components/ui/mark";
 import "./globals.css";
 
@@ -83,6 +84,7 @@ export default async function RootLayout({
             </main>
             <SupportPanel topBar={<TopBar account={tree.self.name} openFindings={openFindings} testMode={testing} docked />} />
             <IdleGuard />
+            <Tour account={tree.self.id} testMode={testing} />
           </div>
           </TestModeProvider>
         ) : (

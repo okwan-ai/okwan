@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { openPalette } from "./command-palette";
 import { openSupport } from "./support-panel";
 import { SwitchTrack, switchMode } from "./test-mode";
+import { startTour } from "./tour";
 import { IconBell, IconHelp } from "./ui/icons";
 
 /**
@@ -46,6 +47,7 @@ export function TopBar({ account, openFindings, testMode = false, docked = false
           <>
             <button
               type="button"
+              data-tour="ask"
               onClick={openSupport}
               className="inline-flex min-h-12 items-center gap-2.5 rounded-full px-4 text-[16px] font-semibold text-accent hover:bg-accent-soft"
             >
@@ -67,6 +69,7 @@ export function TopBar({ account, openFindings, testMode = false, docked = false
         <button
           ref={button}
           type="button"
+          data-tour="account"
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
@@ -108,6 +111,14 @@ export function TopBar({ account, openFindings, testMode = false, docked = false
               className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm hover:bg-accent-soft"
             >
               Search <kbd className="rounded-md border border-line px-1.5 font-mono text-[11px] text-ink-soft">⌘K</kbd>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setOpen(false); startTour(); }}
+              className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-accent-soft"
+            >
+              Take the tour
             </button>
             <div className="my-1 h-px bg-line" />
             <button

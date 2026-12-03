@@ -130,6 +130,16 @@ jobs:
       - if: matrix.app == 'dashboard'
         name: Layout check
         run: node scripts/layout-check.mjs
+      # The tour and Get started (scripts/tour-check.mjs): the tour open by
+      # itself on the first sign-in, on Overview only and never in Test
+      # mode, every step on screen and beside what it lights at four widths
+      # and in Test mode, closed for good once closed, and started again
+      # from the welcome card, the menu, search and Get started. The layout
+      # check's API and dashboard. Part of the required `web (dashboard)`
+      # check.
+      - if: matrix.app == 'dashboard'
+        name: The tour
+        run: node scripts/tour-check.mjs
       # Test mode across two tabs (scripts/test-mode-stale-page.mjs, from the
       # attacker's pass on Test mode): a page left open in one mode never acts
       # in the other. Its own seeded API and dashboard, so the account starts
@@ -223,6 +233,7 @@ jobs:
           name: layout-check
           path: |
             apps/dashboard/layout-check/
+            apps/dashboard/tour-check/
             apps/dashboard/ui_server.log
             apps/dashboard/dashboard.log
           if-no-files-found: ignore
