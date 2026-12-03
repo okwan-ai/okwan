@@ -48,7 +48,7 @@ jobs:
     env:
       OKWAN_VAULT_DATABASE_URL: postgresql://okwan:okwan_ci@localhost:5432/okwan_vault_test
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
