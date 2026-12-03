@@ -1,21 +1,25 @@
 // The tour and Get started (app/_components/tour.tsx, welcome.tsx, ways-in.tsx,
 // app/start/page.tsx), in a browser, at a wide monitor, a laptop, a small
 // laptop and a phone:
-//   1. Overview opens with the welcome card, its tour button and the three
-//      ways to use Okwan, the live one marked as where the page is;
-//   2. the tour opens from it, takes focus, and every step's card is wholly
-//      on screen and clear of the control it lights; a step about a sidebar
-//      row lights that row on a wide screen and, on a phone, the menu button,
-//      and says the row is behind it;
+//   1. signing in lands on Overview with the tour open by itself; another
+//      page opened first does not open it, and Overview does, over the
+//      welcome card with the three ways to use Okwan, the live one marked as
+//      where the page is;
+//   2. the tour takes focus, and every step's card is wholly on screen and
+//      clear of the control it lights; a step about a sidebar row lights
+//      that row on a wide screen and, on a phone, the menu button, and says
+//      the row is behind it;
 //   3. the arrow keys move between steps, Escape closes it, and closed it
-//      stays closed: the welcome card is gone, after a reload too;
+//      stays closed: the welcome card is gone, and neither it nor the tour
+//      comes back after a reload;
 //   4. it starts again from the account menu (the phone's menu on a phone)
 //      and from search, and Finish closes it;
 //   5. Get started lists the three ways, starts the tour, and its questions
 //      open;
 // and once, at a laptop's size, the same in Test mode: switched on from Get
-// started, the welcome card says Test mode is where the page is, the tour
-// says so too, and the banner takes the page back to live.
+// started, the tour does not open by itself, the welcome card says Test mode
+// is where the page is and starts the tour, which says so too, and the
+// banner takes the page back to live.
 // Any failure exits 1, with a screenshot in OUT.
 //
 //   BASE=http://localhost:3000 UI_CHECK_EMAIL=… UI_CHECK_PASSWORD=… node scripts/tour-check.mjs
@@ -128,6 +132,16 @@ async function walk(page, w, h, label) {
   return seen;
 }
 
+/** Whether the tour is open, given the page time to open it by itself. */
+async function opened(page) {
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(800);
+  return (await dialog(page).count()) > 0;
+}
+
+/** Signs in through the form and lands on Overview with the tour open by
+ *  itself. Its session is kept before the tour is closed, so each size
+ *  below starts as a first sign-in too. */
 async function signIn(browser) {
   const ctx = await browser.newContext();
   const p = await ctx.newPage();
@@ -136,6 +150,7 @@ async function signIn(browser) {
   await p.fill("input[name=password]", PASSWORD);
   await p.locator("form button[type=submit]").click();
   await p.waitForURL(/\/overview/, { timeout: 20000 });
+  if (!(await dialog(p).waitFor({ timeout: 10000 }).then(() => true, () => false))) await note(p, "sign-in", "the tour did not open by itself on the first sign-in");
   const session = await ctx.storageState();
   await ctx.close();
   return session;
@@ -147,20 +162,25 @@ async function checkSize(browser, session, w, h) {
   page.on("pageerror", (e) => problems.push(`${w}x${h} ${page.url()}: the page threw: ${String(e).split("\n")[0].slice(0, 200)}`));
   const at = `${w}x${h}`;
 
-  // 1. The welcome card.
+  // 1. Not over another page; on Overview by itself, over the welcome card.
+  await page.goto(`${BASE}/start`, { waitUntil: "networkidle" });
+  if (await opened(page)) {
+    await note(page, `${at} /start`, "the tour opened by itself over Get started");
+    await page.keyboard.press("Escape");
+    return;
+  }
   await page.goto(`${BASE}/overview`, { waitUntil: "networkidle" });
+  if (!(await dialog(page).waitFor({ timeout: 10000 }).then(() => true, () => false))) return note(page, `${at} /overview`, "the tour did not open by itself");
   const welcome = page.getByRole("region", { name: "Welcome to Okwan" });
-  if (!(await welcome.waitFor({ timeout: 10000 }).then(() => true, () => false))) return note(page, `${at} /overview`, "no welcome card");
+  if (!(await welcome.count())) return note(page, `${at} /overview`, "no welcome card");
   if (SHOTS) await shot(page, `${at} 00 overview welcome`);
   const ways = welcome.getByRole("list", { name: "Ways to use Okwan" }).locator(":scope > li");
   if ((await ways.count()) !== 3) await note(page, `${at} /overview`, `the welcome card lists ${await ways.count()} ways, not 3`);
   const here = await welcome.locator("li", { hasText: "You're here" }).locator("h3").allTextContents();
   if (here.join() !== "Your merchants") await note(page, `${at} /overview`, `"You're here" marks ${JSON.stringify(here)}, not the live way`);
 
-  // 2. The tour from it, every step.
-  await welcome.getByRole("button", { name: "Take the tour" }).click();
-  if (!(await dialog(page).waitFor({ timeout: 5000 }).then(() => true, () => false))) return note(page, `${at} /overview`, "Take the tour opened nothing");
-  const titles = await walk(page, w, h, "from the welcome card");
+  // 2. Every step.
+  const titles = await walk(page, w, h, "on the first sign-in");
   if (titles && titles[0] !== "Welcome to Okwan") await note(page, `${at} tour`, `it starts at "${titles[0]}"`);
   if (titles && titles.length !== 11) await note(page, `${at} tour`, `it has ${titles.length} steps, not 11`);
 
@@ -176,7 +196,10 @@ async function checkSize(browser, session, w, h) {
   if (await dialog(page).count()) await note(page, `${at} tour`, "Escape did not close it");
   if (await welcome.count()) await note(page, `${at} /overview`, "the welcome card stayed after the tour was closed");
   await page.reload({ waitUntil: "networkidle" });
-  await page.waitForTimeout(300);
+  if (await opened(page)) {
+    await note(page, `${at} /overview`, "the tour opened by itself again after it was closed");
+    await page.keyboard.press("Escape");
+  }
   if (await welcome.count()) await note(page, `${at} /overview`, "the welcome card came back after a reload");
 
   // 4. Again from the account menu (the phone's menu), then from search, to Finish.
@@ -226,7 +249,10 @@ async function checkTestMode(browser, session) {
   await page.locator("#test-mode").getByRole("button", { name: "Switch to Test mode" }).click();
   const banner = page.getByRole("region", { name: "Test mode" });
   if (!(await banner.waitFor({ timeout: 20000 }).then(() => true, () => false))) return note(page, at, "Switch to Test mode on Get started did not switch");
-  await page.waitForLoadState("networkidle");
+  if (await opened(page)) {
+    await note(page, at, "the tour opened by itself in Test mode");
+    await page.keyboard.press("Escape");
+  }
   const welcome = page.getByRole("region", { name: "Welcome to Okwan" });
   if (await welcome.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
     const here = await welcome.locator("li", { hasText: "You're here" }).locator("h3").allTextContents();
@@ -240,10 +266,12 @@ async function checkTestMode(browser, session) {
     await note(page, at, "no welcome card in Test mode");
   }
   if (!(await page.locator("aside span", { hasText: /^Test mode$/ }).first().isVisible())) await note(page, at, "the sidebar does not say Test mode");
+  // Leaving loads Overview again, which the page is already on: wait for
+  // the banner to go rather than for the address.
   await banner.getByRole("button", { name: "Leave Test mode" }).click();
-  await page.waitForURL(/\/overview/, { timeout: 20000 }).catch(() => {});
-  await page.waitForLoadState("networkidle");
-  if (await banner.count()) await note(page, at, "leaving Test mode left the banner");
+  if (!(await banner.waitFor({ state: "detached", timeout: 20000 }).then(() => true, () => false))) {
+    await note(page, at, "leaving Test mode left the banner");
+  }
   await ctx.close();
 }
 

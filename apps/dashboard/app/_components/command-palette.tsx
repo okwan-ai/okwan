@@ -13,7 +13,7 @@ type Command = { id: string; group: string; label: string; hint?: string; href: 
 
 const PAGES: Command[] = [
   { id: "p-overview", group: "Pages", label: "Overview", href: "/overview", keywords: "home dashboard verdict" },
-  { id: "p-start", group: "Pages", label: "Get started", hint: "demo, sandbox, live", href: "/start", keywords: "help onboarding new tour sample demo sandbox test mode live questions faq" },
+  { id: "p-start", group: "Pages", label: "Get started", hint: "demo, sandbox, live", href: "/start", keywords: "help onboarding new sample demo sandbox test mode live questions faq" },
   { id: "p-sample", group: "Pages", label: "Sample check", hint: "1-minute demo", href: "/sample", keywords: "demo example try made up" },
   { id: "p-findings", group: "Pages", label: "Findings", href: "/findings", keywords: "collected twice refunds issues" },
   { id: "p-open", group: "Pages", label: "Open items", href: "/exceptions", keywords: "exceptions open aged batches deposits not deposited queue" },

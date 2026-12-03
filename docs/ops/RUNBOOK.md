@@ -1130,17 +1130,21 @@ paid; a reference from a file is drawn apart, with what cannot be seen in
 it spelled out; and the tab is drawn from data and handed every word.
 
 The next step, `node scripts/tour-check.mjs`, uses the same API and
-dashboard for the tour and Get started (§9 2026-12-03). At each of the four
-widths it opens Overview's welcome card, walks every step of the tour from
-it and again from the menu, and fails if a step's card is not wholly on
+dashboard for the tour and Get started (§9 2026-12-03). Signing in must
+land on Overview with the tour open by itself. At each of the four widths,
+as a first sign-in, it opens Get started (the tour must stay closed there),
+then Overview (it must open by itself, over the welcome card), walks every
+step and again from the menu, and fails if a step's card is not wholly on
 screen, covers what it lights, lights the wrong place (a sidebar row on a
 wide screen, the menu button on a phone, which the step must then name),
-or holds focus outside it; then the arrow keys, Escape, the welcome card
-staying gone after a reload, the tour from search and from Get started,
-and the page's three ways and questions. Once, at 1366px, it switches Test
-mode on from Get started and checks the welcome card and the tour say the
-page is in Test mode, and the banner takes it back. `SHOTS=1` saves a
-screenshot of every step in `tour-check/`.
+or holds focus outside it; then the arrow keys, Escape, neither the tour
+nor the welcome card coming back after a reload, the tour from search and
+from Get started, and the page's three ways and questions. Once, at
+1366px, it switches Test mode on from Get started and checks the tour does
+not open by itself there, the welcome card and the tour say the page is in
+Test mode, and the banner takes it back. `SHOTS=1` saves a screenshot of
+every step in `tour-check/`. The layout check puts the tour aside when it
+signs in, so the pages it looks at are not under it.
 
 **When it fails:** the job's summary has a `layout-check` artifact with a
 full-page screenshot of each failing page, named by width and path (the

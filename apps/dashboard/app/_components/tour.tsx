@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { switchMode } from "./test-mode";
 import { buttonClass } from "./ui/button";
@@ -17,8 +18,16 @@ import { IconClose } from "./ui/icons";
  * card in the middle. Nothing here reads or changes the account: the only
  * thing kept is that this browser has seen the tour, per account.
  *
- * Started by `startTour()` from anywhere: the welcome card on Overview,
- * Get started, the account menu, the phone menu, Ask Okwan and search.
+ * It opens by itself the first time an account's Overview is opened live in
+ * this browser, which is where signing in lands: once, until it is finished
+ * or put aside. Never in Test mode, never over another page (a link from an
+ * email lands where it points), and never where the browser cannot keep
+ * that it was seen, or it would open on every visit; the welcome card on
+ * Overview offers it there instead.
+ *
+ * Started again by `startTour()` from anywhere: the welcome card on
+ * Overview, Get started, the account menu, the phone menu, Ask Okwan and
+ * search.
  */
 
 const START = "okwan:tour";
@@ -32,6 +41,20 @@ export function startTour() {
 function readSeen(account: string): boolean {
   try {
     return localStorage.getItem(storageKey(account)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this browser keeps what is put in its storage: a private window
+ *  or a blocked site can refuse it, and the tour would then open by itself
+ *  on every visit. */
+function canRemember(): boolean {
+  try {
+    const probe = "okwan.tour-probe";
+    localStorage.setItem(probe, "1");
+    localStorage.removeItem(probe);
+    return true;
   } catch {
     return false;
   }
@@ -290,6 +313,18 @@ export function Tour({ account, testMode }: { account: string; testMode: boolean
     return () => window.removeEventListener(START, onStart);
   }, []);
 
+  // First sign-in: Overview, live, not seen here, and the browser can keep
+  // that it was. Offered once per page load; closing it in any way marks it
+  // seen, so it does not come back.
+  const path = usePathname();
+  const seen = useTourSeen(account);
+  const offered = useRef(false);
+  useEffect(() => {
+    if (offered.current || testMode || seen !== false || path !== "/overview" || !canRemember()) return;
+    offered.current = true;
+    startTour();
+  }, [testMode, seen, path]);
+
   const measure = useCallback(() => {
     const box = card.current;
     if (!box) return;
@@ -396,7 +431,9 @@ export function Tour({ account, testMode }: { account: string; testMode: boolean
         aria-labelledby="tour-title"
         aria-describedby="tour-body"
         className="absolute w-[min(380px,calc(100vw-24px))] rounded-[22px] border border-white/90 bg-white p-5 shadow-float"
-        style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, visibility: "hidden" }}
+        // Unplaced for the moment before its first measure: see-through, not
+        // hidden, so the button it opens on can still take focus.
+        style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, opacity: 0, pointerEvents: "none" }}
       >
         <div className="flex items-center justify-between gap-3">
           <p className="text-[13px] font-semibold text-accent">Step {at + 1} of {all.length}</p>
