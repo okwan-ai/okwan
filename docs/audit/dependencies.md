@@ -47,9 +47,10 @@ with no lockfile, so a rebuild can pick up a newer release: known gap G9.
 
 ## CI actions (`.github/workflows`)
 
-`actions/checkout@v4`, `actions/setup-python@v5`, `actions/setup-node@v4`,
-`actions/github-script@v7`, and the `postgres:16` service image. Pinned by
-tag, not commit: known gap G9.
+`actions/checkout@v5`, `actions/setup-python@v5`, `actions/setup-node@v4`,
+`actions/upload-artifact@v4`, `actions/github-script@v7`,
+`github/codeql-action/init@v4` and `analyze@v4`, and the `postgres:16`
+service image. Pinned by tag, not commit: known gap G9.
 
 ## Services
 
