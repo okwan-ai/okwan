@@ -15,9 +15,12 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-#: ISO-4217 currencies with no minor unit (exponent 0).
+#: ISO-4217 currencies with no minor unit (exponent 0). The Burundian,
+#: Djiboutian, Guinean and Comorian francs were missing until 2026-12-05:
+#: a 5,000 BIF order read as 500,000 against Stripe's 5,000.
 ZERO_DECIMAL_CURRENCIES: frozenset[str] = frozenset(
-    {"XOF", "XAF", "JPY", "KRW", "VND", "CLP", "ISK", "PYG", "RWF", "UGX", "VUV", "XPF"}
+    {"XOF", "XAF", "JPY", "KRW", "VND", "CLP", "ISK", "PYG", "RWF", "UGX", "VUV", "XPF",
+     "BIF", "DJF", "GNF", "KMF"}
 )
 #: ISO-4217 currencies whose minor unit is a thousandth (exponent 3): the
 #: dinars of Bahrain, Jordan, Kuwait and Tunisia, and the Omani rial.

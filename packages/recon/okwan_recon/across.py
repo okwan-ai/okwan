@@ -19,8 +19,8 @@ from typing import Any
 from pydantic import Field, field_validator
 
 from .coverage import Coverage
-from .declaration import Frozen, Reconciliation
-from .engine import ReconResult, match
+from .declaration import ExactRef, Frozen, Reconciliation
+from .engine import ReconResult, _figure, _ref_key, match
 from .fetch import CredentialResolver, env_credentials, fetch_side
 from .paths import dig
 
@@ -75,13 +75,36 @@ class AcrossRails(Frozen):
         )
     )
     ledger_currency: str = "currency"
+    ledger_received: str | None = Field(
+        default=None,
+        description=(
+            "What the ledger says it received for the order by every tender, "
+            "before refunds, minor units. A rail that took less than the "
+            "total was not short by what the ledger received beyond that "
+            "rail: a gift card or store credit, which no rail reads. None: "
+            "no allowance is made"
+        ),
+    )
+    ledger_refunded: str | None = Field(
+        default=None,
+        description=(
+            "What the ledger says was refunded on the order, minor units. A "
+            "rail keeps the gross it took when money is paid back (the refund "
+            "is a row of its own), while the order's total can fall with a "
+            "return. A rail that took more than the total, by no more than "
+            "this, gave the difference back. None: no allowance is made"
+        ),
+    )
     tolerance_bps: int = Field(
         default=100,
         ge=0,
         le=10_000,
         description=(
-            "How near a rail's collection must be to the order total to count "
-            "as the full total, in basis points of it. Integer arithmetic only"
+            "How near each of two rails' collections must be to the order "
+            "total to count as the full total, in basis points of it, to "
+            "tell a duplicate from a split. Integer arithmetic only. One "
+            "rail is compared exactly: an order sends one rail its total, so "
+            "any gap there is money"
         ),
     )
 
@@ -154,6 +177,9 @@ class AcrossRails(Frozen):
             raise ValueError(
                 f"{self.name}: ledger has no field {self.ledger_total!r}"
             )
+        for named in (self.ledger_received, self.ledger_refunded):
+            if named is not None and named not in fields(first.left):
+                raise ValueError(f"{self.name}: ledger has no field {named!r}")
         for rail, spec in zip(self.rails, members, strict=True):
             if rail.collected not in fields(spec.right):
                 raise ValueError(
@@ -377,13 +403,18 @@ def _verdicts(
     out: dict[int, RailVerdict] = {}
     # What this rail read: the proof behind "not on this rail".
     looked = {"counterpart": result.right_coverage.as_dict()} if result.right_coverage else None
+    others = _same_reference(spec, result)
     for p in result.matched:
+        currency = _cur(p.value("right", rail.currency))
+        taken, parts = _taken(_int(p.value("right", rail.collected)), currency, rail, others(p))
+        evidence = p.evidence
+        if len(parts) > 1:
+            evidence = {**evidence, "collected": {"records": len(parts), "amounts_minor": parts}}
         out[id(p.left)] = RailVerdict(
             rail=name, reconciliation=spec.name, status="matched",
-            collected_minor=_int(p.value("right", rail.collected)),
-            currency=_cur(p.value("right", rail.currency)),
+            collected_minor=taken, currency=currency,
             discrepancy_minor=p.discrepancy_minor, explained_by=p.explained_by,
-            record=p.right, evidence=p.evidence,
+            record=p.right, evidence=evidence,
         )
     for a in result.ambiguous:
         out[id(a.left)] = RailVerdict(
@@ -403,6 +434,51 @@ def _verdicts(
         out[id(r)] = RailVerdict(rail=name, reconciliation=spec.name, status="unmatched",
                                  evidence=looked)
     return out
+
+
+def _same_reference(spec: Reconciliation, result: ReconResult) -> Callable[[Any], list[Row]]:
+    """The rail's other records carrying a matched order's reference.
+
+    An exact reference pairs an order with one record, the first unclaimed
+    one carrying it. A rail can hold more for the same order: a balance
+    collected after the order was edited up, a part payment, a second
+    charge, a refund. Those are left over by the pairing, and found here
+    by the same reference, compared as the rule compares it."""
+    rules = [k for k in spec.keys if isinstance(k, ExactRef)]
+    index: dict[tuple[str, str, str], list[Row]] = {}
+    for rule in rules:
+        for r in result.unmatched_right:
+            key = _ref_key(dig(r, rule.right), rule.case_sensitive)
+            if key is not None:
+                index.setdefault((rule.left, rule.right, key), []).append(r)
+
+    def others(pair) -> list[Row]:
+        on = (pair.evidence or {}).get("key") or {}
+        rule = next((k for k in rules if (k.left, k.right) == (on.get("left"), on.get("right"))), None)
+        if rule is None:
+            return []
+        key = _ref_key(on.get("value"), rule.case_sensitive)
+        return index.get((rule.left, rule.right, key), []) if key is not None else []
+
+    return others
+
+
+def _taken(
+    own: int | None, currency: str | None, rail: Rail, others: list[Row]
+) -> tuple[int | None, list[int]]:
+    """What the rail took for the order: every payment it holds under the
+    order's reference in the matched record's currency, summed. A refund
+    or reversal (nothing taken, or less than nothing) is not a payment and
+    is not counted; with no payment at all, the matched record's own
+    figure stands. Each payment counted is returned with the sum."""
+    if own is None:
+        return None, []
+    amounts = [own] + [
+        a for r in others
+        if _cur(dig(r, rail.currency)) == currency and (a := _int(dig(r, rail.collected))) is not None
+    ]
+    paid = [a for a in amounts if a > 0]
+    return (sum(paid), paid) if paid else (own, [own])
 
 
 def fold(
@@ -433,7 +509,7 @@ def _decide(spec: AcrossRails, order: Row, rails: list[RailVerdict]) -> OrderVer
 
     # A match is positive evidence, whatever another rail could not read.
     if len(matched) == 1:
-        return verdict("collected")
+        return _classify_one(spec, order, total, matched[0], verdict)
     if len(matched) > 1:
         return _classify_multi(spec, order, total, matched, verdict)
 
@@ -443,6 +519,76 @@ def _decide(spec: AcrossRails, order: Row, rails: list[RailVerdict]) -> OrderVer
         reasons = [f"{r.rail}: {r.reason}" for r in unread]
         return verdict("unverifiable", "; ".join(reasons) or "a rail did not report")
     return verdict("uncollected")
+
+
+def _near(spec: AcrossRails, x: int, total: int) -> bool:
+    """Within the declared tolerance of the order total. Integers only."""
+    return abs(x - total) * 10_000 <= spec.tolerance_bps * abs(total)
+
+
+def _classify_one(spec, order, total, rail: RailVerdict, verdict) -> OrderVerdict:
+    """One rail took it; whether in full is what the amounts say, compared
+    exactly (an order sends one rail its total, so any gap is money). A gap
+    that can be stated in money is a finding: the rail took less than the
+    order, beyond what the ledger received by a tender no rail reads (a
+    gift card), or more, beyond what the order has refunded (a return
+    lowers the total while the rail keeps the gross it took). A gap that
+    cannot be stated, because an amount or a currency is missing or the
+    currencies differ, is no evidence of one: the order stays collected
+    and says why its amounts were not compared. A rail holding no payment
+    for the order, only a refund or a reversal, did not show it was paid:
+    its payment is outside what was read."""
+    taken = rail.collected_minor
+    if total is None or taken is None:
+        return verdict(
+            "collected",
+            f"amount missing: {rail.rail} {taken} against an order total of {total}; not compared",
+        )
+    order_cur = _cur(dig(order, spec.ledger_currency))
+    if not rail.currency or rail.currency != order_cur:
+        return verdict(
+            "collected",
+            f"{rail.rail} took it in {rail.currency or 'no stated currency'}, the order is in "
+            f"{order_cur or 'no stated currency'}; not compared",
+        )
+    if taken == total:
+        return verdict("collected")
+    if taken <= 0:
+        return verdict(
+            "unverifiable",
+            f"{rail.rail}: holds no payment for it in what was read, only {taken}",
+        )
+    if taken < total:
+        received = _ledger(order, spec.ledger_received)
+        elsewhere = max(received - taken, 0) if received is not None else 0
+        short = total - taken - elsewhere
+        if short <= 0:
+            return verdict(
+                "collected",
+                f"{rail.rail} {taken} against an order total of {total}; the ledger received "
+                f"{received}, the other {total - taken} by a tender no rail reads",
+            )
+        return verdict(
+            "collected_inconsistent",
+            f"{rail.rail} {taken} against an order total of {total}: {short} short"
+            + (f", after {elsewhere} received by a tender no rail reads" if elsewhere else ""),
+        )
+    refunded = max(_ledger(order, spec.ledger_refunded) or 0, 0)
+    if refunded and taken - total <= refunded:
+        return verdict(
+            "collected",
+            f"{rail.rail} {taken} against an order total of {total} after {refunded} refunded",
+        )
+    return verdict(
+        "collected_inconsistent",
+        f"{rail.rail} {taken} against an order total of {total}: {taken - total} over, "
+        + (f"{refunded} refunded" if refunded else "nothing refunded"),
+    )
+
+
+def _ledger(order: Row, path: str | None) -> int | None:
+    """A figure the declaration names on the ledger row, if it names one."""
+    return _int(dig(order, path)) if path else None
 
 
 def _classify_multi(spec, order, total, matched, verdict) -> OrderVerdict:
@@ -459,7 +605,7 @@ def _classify_multi(spec, order, total, matched, verdict) -> OrderVerdict:
         )
 
     def near(x: int) -> bool:
-        return abs(x - total) * 10_000 <= spec.tolerance_bps * abs(total)
+        return _near(spec, x, total)
 
     if all(near(a) for a in amounts):
         return verdict("collected_twice", f"each rail took the full total: {listed}")
@@ -472,10 +618,10 @@ def _classify_multi(spec, order, total, matched, verdict) -> OrderVerdict:
 
 
 def _int(value: Any) -> int | None:
-    try:
-        return None if value is None else int(value)
-    except (TypeError, ValueError):
-        return None
+    """A figure the fold compares: a whole number of minor units, as the
+    engine keeps one. A bool, a fraction or a string is not one, and is not
+    rounded or read into one."""
+    return _figure(value)
 
 
 def _cur(value: Any) -> str | None:

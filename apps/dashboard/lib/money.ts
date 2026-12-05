@@ -5,17 +5,21 @@
  *
  * The exponent is okwan_core's, not Intl's. Connectors that convert a
  * decimal amount (PayPal, Shopify) build minor units with
- * okwan_core/currency.py: exponent 0 for the currencies below, 2 for every
- * other; Intl disagrees for some (KWD 3, BIF 0, ...). This mirrors
- * ZERO_DECIMAL_CURRENCIES; keep the two in step. Known gap, recorded in
+ * okwan_core/currency.py: exponent 0 and 3 for the currencies below, 2 for
+ * every other; Intl disagrees for some. This mirrors
+ * ZERO_DECIMAL_CURRENCIES and THREE_DECIMAL_CURRENCIES; keep them in step
+ * (three-decimal was missing here until 2026-12-05, so a Kuwaiti dinar
+ * amount was drawn ten times too large). Known gap, recorded in
  * OKWAN_PROJECT.md §10 item 12: Stripe's rail amounts are Stripe's own
- * minor units, which differ from the core table for BIF, DJF, GNF, KMF and
- * MGA (zero-decimal) and KWD, BHD, JOD, OMR and TND (three-decimal).
+ * minor units, which differ from the core table for MGA (zero-decimal on
+ * Stripe, two in ISO 4217).
  */
-const ZERO_DECIMAL = new Set(["XOF", "XAF", "JPY", "KRW", "VND", "CLP", "ISK", "PYG", "RWF", "UGX", "VUV", "XPF"]);
+const ZERO_DECIMAL = new Set(["XOF", "XAF", "JPY", "KRW", "VND", "CLP", "ISK", "PYG", "RWF", "UGX", "VUV", "XPF", "BIF", "DJF", "GNF", "KMF"]);
+const THREE_DECIMAL = new Set(["BHD", "JOD", "KWD", "OMR", "TND"]);
 
 export function exponent(currency?: string | null): number {
-  return ZERO_DECIMAL.has((currency ?? "").toUpperCase()) ? 0 : 2;
+  const code = (currency ?? "").toUpperCase();
+  return ZERO_DECIMAL.has(code) ? 0 : THREE_DECIMAL.has(code) ? 3 : 2;
 }
 
 export function formatMinor(minor: number | null | undefined, currency?: string | null): string {
