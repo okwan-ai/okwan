@@ -229,16 +229,21 @@ rails = register_across(
         title="Shopify orders across payment rails",
         description=(
             "Fold every payment rail reconciled against the Shopify order "
-            "ledger into one verdict per order: collected once, collected "
-            "twice, split across rails, collected inconsistently, uncollected, "
-            "or unverifiable because a rail could not have read it. Each "
-            "verdict names the rails and carries each rail's discrepancy."
+            "ledger into one verdict per order: collected once in full, "
+            "collected twice, split across rails, collected inconsistently "
+            "(short or over the order total, or neither a duplicate nor a "
+            "split), uncollected, or unverifiable because a rail could not "
+            "have read it. Each verdict names the rails and carries each "
+            "rail's discrepancy."
         ),
         rails=[
             Rail(reconciliation="shopify_paypal", collected="amount_minor"),
             Rail(reconciliation="shopify_stripe", collected="amount"),
         ],
         ledger_total="total_price_minor",
+        # Shopify's total is the order's current value: a return lowers it,
+        # and the PayPal or Stripe charge keeps the gross it took.
+        ledger_refunded="total_refunded_minor",
     )
 )
 

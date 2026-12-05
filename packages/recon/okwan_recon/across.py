@@ -75,6 +75,16 @@ class AcrossRails(Frozen):
         )
     )
     ledger_currency: str = "currency"
+    ledger_refunded: str | None = Field(
+        default=None,
+        description=(
+            "What the ledger says was refunded on the order, minor units. A "
+            "rail keeps the gross it took when money is paid back (the refund "
+            "is a row of its own), while the order's total can fall with a "
+            "return. A rail that took more than the total, by no more than "
+            "this, gave the difference back. None: no allowance is made"
+        ),
+    )
     tolerance_bps: int = Field(
         default=100,
         ge=0,
@@ -153,6 +163,10 @@ class AcrossRails(Frozen):
         if self.ledger_total not in fields(first.left):
             raise ValueError(
                 f"{self.name}: ledger has no field {self.ledger_total!r}"
+            )
+        if self.ledger_refunded is not None and self.ledger_refunded not in fields(first.left):
+            raise ValueError(
+                f"{self.name}: ledger has no field {self.ledger_refunded!r}"
             )
         for rail, spec in zip(self.rails, members, strict=True):
             if rail.collected not in fields(spec.right):
@@ -433,7 +447,7 @@ def _decide(spec: AcrossRails, order: Row, rails: list[RailVerdict]) -> OrderVer
 
     # A match is positive evidence, whatever another rail could not read.
     if len(matched) == 1:
-        return verdict("collected")
+        return _classify_one(spec, order, total, matched[0], verdict)
     if len(matched) > 1:
         return _classify_multi(spec, order, total, matched, verdict)
 
@@ -443,6 +457,54 @@ def _decide(spec: AcrossRails, order: Row, rails: list[RailVerdict]) -> OrderVer
         reasons = [f"{r.rail}: {r.reason}" for r in unread]
         return verdict("unverifiable", "; ".join(reasons) or "a rail did not report")
     return verdict("uncollected")
+
+
+def _near(spec: AcrossRails, x: int, total: int) -> bool:
+    """Within the declared tolerance of the order total. Integers only."""
+    return abs(x - total) * 10_000 <= spec.tolerance_bps * abs(total)
+
+
+def _classify_one(spec, order, total, rail: RailVerdict, verdict) -> OrderVerdict:
+    """One rail took it, so it was paid once; whether in full is what the
+    amounts say. A gap that can be stated in money is a finding: the rail
+    took less than the order (short), or more than it by more than the
+    order has refunded (a return lowers the total, while the rail's own
+    row keeps the gross it took). A gap that cannot be stated, because an
+    amount or a currency is missing or the currencies differ, is no
+    evidence of one: the order stays collected and says why its amounts
+    were not compared."""
+    taken = rail.collected_minor
+    if total is None or taken is None:
+        return verdict(
+            "collected",
+            f"amount missing: {rail.rail} {taken} against an order total of {total}; not compared",
+        )
+    order_cur = _cur(dig(order, spec.ledger_currency))
+    if not rail.currency or rail.currency != order_cur:
+        return verdict(
+            "collected",
+            f"{rail.rail} took it in {rail.currency or 'no stated currency'}, the order is in "
+            f"{order_cur or 'no stated currency'}; not compared",
+        )
+    if _near(spec, taken, total):
+        return verdict("collected")
+    if taken < total:
+        return verdict(
+            "collected_inconsistent",
+            f"{rail.rail} {taken} against an order total of {total}: {total - taken} short",
+        )
+    refunded = _int(dig(order, spec.ledger_refunded)) if spec.ledger_refunded else None
+    refunded = max(refunded or 0, 0)
+    if refunded and (taken - total <= refunded or _near(spec, taken - refunded, total)):
+        return verdict(
+            "collected",
+            f"{rail.rail} {taken} against an order total of {total} after {refunded} refunded",
+        )
+    return verdict(
+        "collected_inconsistent",
+        f"{rail.rail} {taken} against an order total of {total}: {taken - total} over, "
+        + (f"{refunded} refunded" if refunded else "nothing refunded"),
+    )
 
 
 def _classify_multi(spec, order, total, matched, verdict) -> OrderVerdict:
@@ -459,7 +521,7 @@ def _classify_multi(spec, order, total, matched, verdict) -> OrderVerdict:
         )
 
     def near(x: int) -> bool:
-        return abs(x - total) * 10_000 <= spec.tolerance_bps * abs(total)
+        return _near(spec, x, total)
 
     if all(near(a) for a in amounts):
         return verdict("collected_twice", f"each rail took the full total: {listed}")
