@@ -93,3 +93,24 @@ def test_a_currency_counted_in_thousandths_uses_a_thousand():
     assert currency.format_minor(144_900, "EUR") == "1,449.00 EUR"
     assert currency.format_minor(1449, "JPY") == "1,449 JPY"
     assert currency.format_minor(-455, "USD") == "-$4.55"
+
+
+def test_the_dashboard_draws_amounts_with_cores_exponents():
+    """`apps/dashboard/lib/money.ts` keeps its own copy of the two tables
+    (it cannot import Python). It lacked three decimals until 2026-12-05,
+    so a Kuwaiti dinar amount was drawn ten times too large, and four
+    francs until the same day."""
+    import re
+    from pathlib import Path
+
+    from okwan_core.currency import THREE_DECIMAL_CURRENCIES, ZERO_DECIMAL_CURRENCIES
+
+    ts = (Path(__file__).resolve().parents[1] / "apps/dashboard/lib/money.ts").read_text()
+
+    def table(name: str) -> frozenset[str]:
+        m = re.search(rf"const {name} = new Set\(\[([^\]]*)\]\)", ts)
+        assert m, f"money.ts has no {name} table"
+        return frozenset(re.findall(r'"([A-Z]{3})"', m.group(1)))
+
+    assert table("ZERO_DECIMAL") == ZERO_DECIMAL_CURRENCIES
+    assert table("THREE_DECIMAL") == THREE_DECIMAL_CURRENCIES

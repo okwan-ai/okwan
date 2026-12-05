@@ -114,8 +114,20 @@ export function what(r: FindingRow, fmt: (minor: number | null, currency: string
       return `No payment on ${rails([...FOLD_RAILS]).replace(" and ", " or ")}.`;
     case "unverifiable":
       return r.reason ?? "Couldn't be checked.";
-    default:
-      return list ? `Paid once: ${list}.` : "Paid once.";
+    default: {
+      // Paid once; when the fold says why its amounts did not simply equal
+      // the order's (a reason on a collected order), the line says so too.
+      const paid = list ? `Paid once: ${list}` : "Paid once";
+      if (r.outcome !== "collected" || !r.reason) return `${paid}.`;
+      const order = fmt(r.total_minor, r.currency);
+      if (!sameCurrency(r)) return `${paid}, not compared with the ${order} order, which is in another currency.`;
+      if (r.total_minor === null || r.collected_minor === null) return `${paid}, not compared with the order: an amount is missing.`;
+      if (r.collected_minor > r.total_minor) return `${paid} against a ${order} order; Shopify refunded the difference.`;
+      // Shopify's word, not Okwan's: it recorded receiving the rest, by a
+      // tender no rail here reads (a gift card, store credit). G36.
+      if (r.collected_minor < r.total_minor) return `${paid} of a ${order} order; Shopify recorded the rest received another way, such as a gift card.`;
+      return `${paid}.`;
+    }
   }
 }
 

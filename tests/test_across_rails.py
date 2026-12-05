@@ -41,11 +41,14 @@ AT = "2026-08-27T15:00:00Z"
 EPOCH = int(datetime(2026, 8, 27, 15, 1, tzinfo=UTC).timestamp())
 
 
-def order(name: str, total: int, currency: str = "USD") -> dict[str, Any]:
+def order(name: str, total: int, currency: str = "USD", received: int | None = None) -> dict[str, Any]:
+    """`received`: what Shopify recorded receiving by every tender; the
+    total unless a test says otherwise."""
+    got = total if received is None else received
     return {
         "name": name, "currency": currency, "created_at": AT,
-        "total_price_minor": total, "total_received_minor": total,
-        "total_refunded_minor": 0, "net_payment_minor": total,
+        "total_price_minor": total, "total_received_minor": got,
+        "total_refunded_minor": 0, "net_payment_minor": got,
     }
 
 
@@ -205,7 +208,7 @@ def returned(name: str, was: int, refunded: int) -> dict[str, Any]:
 def test_one_rail_taking_less_than_the_order_is_short_not_paid_once():
     """§10 item 13: a $120.00 order matched to a $90.00 capture read "Paid
     once" on every surface. It is a gap in money, and a finding."""
-    result = run([order("#1020", 12000)], [pp("#1020", 9000)], [])
+    result = run([order("#1020", 12000, received=9000)], [pp("#1020", 9000)], [])
     [v] = result.orders
     assert v.outcome == "collected_inconsistent"
     assert v.reason == "paypal 9000 against an order total of 12000: 3000 short"
@@ -215,21 +218,23 @@ def test_one_rail_taking_less_than_the_order_is_short_not_paid_once():
 
 
 def test_short_on_stripe_too():
-    result = run([order("#1021", 5000)], [], [st("#1021", 2500)])
+    result = run([order("#1021", 5000, received=2500)], [], [st("#1021", 2500)])
     assert outcome(result, "#1021") == "collected_inconsistent"
 
 
-def test_one_rail_within_tolerance_is_paid_in_full():
-    """The same 1% that makes two near-totals a duplicate: $119.50 on a
-    $120.00 order is the order, not a mystery."""
-    [v] = run([order("#1022", 12000)], [pp("#1022", 11950)], []).orders
-    assert (v.outcome, v.reason) == ("collected", None)
+def test_one_rail_is_compared_exactly():
+    """An order sends one rail its total, so any gap is money. The 1% two
+    rails use to tell a duplicate from a split would hide $250 on a
+    $25,000 order (the attacker's pass of 2026-12-05, finding 5)."""
+    [v] = run([order("#1022", 12000, received=11950)], [pp("#1022", 11950)], []).orders
+    assert v.outcome == "collected_inconsistent"
+    assert v.reason == "paypal 11950 against an order total of 12000: 50 short"
 
 
-def test_one_rail_tolerance_is_the_declared_one():
-    strict = SPEC.model_copy(update={"tolerance_bps": 0})
-    ledger = [order("#1022", 12000)]
-    result = fold(strict, ledger, [
+def test_one_rail_does_not_use_the_two_rail_tolerance():
+    loose = SPEC.model_copy(update={"tolerance_bps": 10_000})
+    ledger = [order("#1022", 12000, received=11950)]
+    result = fold(loose, ledger, [
         (PAYPAL, PP_RAIL, match(PAYPAL, ledger, [pp("#1022", 11950)])),
         (STRIPE, ST_RAIL, match(STRIPE, ledger, [])),
     ])
@@ -281,7 +286,8 @@ def test_a_refund_that_left_the_total_alone_changes_nothing():
 
 
 def test_a_refund_never_excuses_a_short_payment():
-    [v] = run([returned("#1028", 12000, 3000)], [pp("#1028", 6000)], []).orders
+    order_ = returned("#1028", 12000, 3000) | {"total_received_minor": 6000, "net_payment_minor": 3000}
+    [v] = run([order_], [pp("#1028", 6000)], []).orders
     assert v.outcome == "collected_inconsistent"
     assert v.reason.endswith("3000 short")
 
@@ -294,6 +300,86 @@ def test_no_refund_allowance_unless_the_fold_declares_one():
         (STRIPE, ST_RAIL, match(STRIPE, ledger, [])),
     ])
     assert result.orders[0].outcome == "collected_inconsistent"
+
+
+def test_the_rest_received_by_another_tender_is_not_short():
+    """A $50 gift card and $70 on PayPal: Shopify received the full $120,
+    and no rail reads a gift card (the attacker's pass, finding 3)."""
+    [v] = run([order("#1033", 12000)], [pp("#1033", 7000)], []).orders
+    assert v.outcome == "collected"
+    assert v.reason == ("paypal 7000 against an order total of 12000; the ledger received 12000, "
+                        "the other 5000 by a tender no rail reads")
+
+
+def test_what_another_tender_did_not_cover_is_still_short():
+    """$30 on a gift card, $70 on PayPal, $20 never paid."""
+    [v] = run([order("#1034", 12000, received=10000)], [pp("#1034", 7000)], []).orders
+    assert v.outcome == "collected_inconsistent"
+    assert v.reason == ("paypal 7000 against an order total of 12000: 2000 short, "
+                        "after 3000 received by a tender no rail reads")
+
+
+def test_no_received_allowance_unless_the_fold_declares_one():
+    plain = SPEC.model_copy(update={"ledger_received": None})
+    ledger = [order("#1033", 12000)]
+    result = fold(plain, ledger, [
+        (PAYPAL, PP_RAIL, match(PAYPAL, ledger, [pp("#1033", 7000)])),
+        (STRIPE, ST_RAIL, match(STRIPE, ledger, [])),
+    ])
+    assert result.orders[0].reason == "paypal 7000 against an order total of 12000: 5000 short"
+
+
+def test_every_payment_the_rail_holds_for_the_order_is_counted():
+    """$100 at checkout and a $20 balance after the order was edited up,
+    both under the order's name: the pairing claims one, the fold counts
+    both (finding 4). Stripe lists newest first, so it would claim the $20."""
+    o = order("#1035", 12000)
+    [v] = run([o], [pp("#1035", 10000), pp("#1035", 2000)], []).orders
+    assert (v.outcome, v.collected_minor) == ("collected", 12000)
+    [rail] = [r for r in v.rails if r.status == "matched"]
+    assert rail.evidence["collected"] == {"records": 2, "amounts_minor": [10000, 2000]}
+    [w] = run([order("#1036", 12000)], [], [st("#1036", 2000), st("#1036", 10000)]).orders
+    assert (w.outcome, w.collected_minor) == ("collected", 12000)
+
+
+def test_the_same_order_charged_twice_on_one_rail_is_over():
+    """A second full charge on the same rail read "Paid once" before:
+    the pairing claimed the first and left the second as a rail record
+    with no order."""
+    [v] = run([order("#1037", 12000)], [], [st("#1037", 12000), st("#1037", 12000)]).orders
+    assert v.outcome == "collected_inconsistent"
+    assert v.reason == "stripe 24000 against an order total of 12000: 12000 over, nothing refunded"
+
+
+def test_a_refund_row_on_the_rail_is_not_a_payment():
+    """The capture, then the refund of a return, both under the order's
+    name: the refund is not counted as taken, and the order's own refund
+    explains the capture above its lowered total."""
+    o = returned("#1038", 12000, 3000)
+    [v] = run([o], [pp("#1038", 12000), pp("#1038", -3000, fee=0)], []).orders
+    assert (v.outcome, v.collected_minor) == ("collected", 12000)
+
+
+def test_a_rail_holding_only_a_refund_has_not_shown_the_order_paid():
+    """The order is older than the rail's read; only its refund is inside
+    it. The payment is outside what was read, not short (finding 4)."""
+    o = returned("#1039", 12000, 3000)
+    [v] = run([o], [pp("#1039", -3000, fee=0)], []).orders
+    assert v.outcome == "unverifiable"
+    assert v.reason == "paypal: holds no payment for it in what was read, only -3000"
+
+
+def test_only_payments_in_the_matched_records_currency_are_counted():
+    o = order("#1040", 12000)
+    [v] = run([o], [pp("#1040", 12000), pp("#1040", 5000, currency="EUR")], []).orders
+    assert (v.outcome, v.collected_minor) == ("collected", 12000)
+
+
+def test_a_figure_that_is_not_whole_minor_units_is_not_compared():
+    """True is not one cent and 119.99 is not 119 (finding 10)."""
+    for odd in (True, 11999.99, "12000"):
+        [v] = run([order("#1041", 12000)], [pp("#1041", 12000) | {"amount_minor": odd}], []).orders
+        assert v.outcome == "collected" and v.reason.startswith("amount missing"), (odd, v.reason)
 
 
 def test_one_rail_in_another_currency_is_not_compared():
@@ -313,7 +399,7 @@ def test_one_rail_with_no_amount_is_not_compared():
 def test_one_rail_short_while_another_rail_could_not_read():
     """Short is short whatever another rail missed; the unread rail is
     still named, as on a collected order."""
-    [v] = run([order("#1031", 12000)], [pp("#1031", 9000)], [], stripe_cut=True).orders
+    [v] = run([order("#1031", 12000, received=9000)], [pp("#1031", 9000)], [], stripe_cut=True).orders
     assert v.outcome == "collected_inconsistent"
     assert v.unverified_rails == ["stripe"]
 
@@ -356,6 +442,16 @@ def test_shipped_fold_validates():
 
 def test_shipped_fold_allows_for_what_the_order_refunded():
     assert SPEC.ledger_refunded == "total_refunded_minor"
+
+
+def test_shipped_fold_allows_for_what_another_tender_paid():
+    assert SPEC.ledger_received == "total_received_minor"
+
+
+def test_a_received_field_the_ledger_lacks_is_refused():
+    bad = SPEC.model_copy(update={"ledger_received": "received_minor"})
+    with pytest.raises(ValueError, match="ledger has no field 'received_minor'"):
+        bad.validate_against_registry()
 
 
 def test_a_refunded_field_the_ledger_lacks_is_refused():
